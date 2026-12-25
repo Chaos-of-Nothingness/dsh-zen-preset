@@ -88,6 +88,17 @@
                 disabled: !!js process.platform === 'win32'
                 config:
                   timeoutMs: 300000
+              # Windows ConPTY can drop the first character written into a fresh
+              # pwsh session; when that hits the persistent tool's wrapper the
+              # model sees `rite-Output` (CommandNotFound) instead of output.
+              # This companion row lives INSIDE the isolated terminals scope —
+              # the only place that sees the same terminals service the pwsh
+              # tool writes through — and pads pwsh wrapper sends with one
+              # harmless leading space. See installTerminalShield() in index.js.
+              - id: shell-shield
+                name: 'dsh-zen-preset'
+                config:
+                  terminalShield: true
 
           # Everything below is mounted but masked until the model loads it.
           - id: tool-fs

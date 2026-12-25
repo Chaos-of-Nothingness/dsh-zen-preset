@@ -65,6 +65,18 @@ Because the persona runs with `complete: true`, it is the only system section th
 | `truncate` | `true` | Collapse the surface each turn. `false` keeps ordinary history while leaving the `tools` tool and memory pointer in place. |
 | `pinned` | `[]` | Tool names the model may never unload and `search` never lists. |
 
+## Windows pwsh first-character shield
+
+On Windows, ConPTY can drop the first character written into a freshly started pwsh session. The persistent `pwsh` tool (`@deepseek-ai/dsh-tool-pwsh-persistent`) wraps every command in one line that begins with `Write-Output '<start marker>'`; when the leading `W` is lost, PowerShell reports `rite-Output` as an unknown command. The rest of the wrapper still runs — `Invoke-Expression` executes the model's command and the end marker is printed — so the tool returns normally and the error text is delivered to the model as part of the command output. That pollutes the turn's context on every following request and invites pointless retries.
+
+Since 1.0.1 the preset mounts a companion row, `shell-shield`, inside its `persistent-shell` group. That group isolates `terminals`, so a row anywhere else would see a different service instance; the shield row calls `installTerminalShield()` and returns. The shield:
+
+- prepends exactly one space to sends whose text starts with `Write-Output '__DSH_PERSISTENT_PWSH_START_` (the per-command wrapper) or `[Console]::OutputEncoding = [System.Text.UTF8Encoding]` (the pwsh startup preamble, written by the backend's own session object — the shield also wraps the backend's session factory for that one);
+- leaves every other send untouched;
+- is idempotent and removes its own wrapper when the scope disposes.
+
+PowerShell ignores leading whitespace, so an intact send behaves exactly as before; when the first character would be dropped, the space is lost instead. This is a plugin-side workaround for a DSH terminal-layer race; it does not modify the installation and can be removed by deleting the `shell-shield` row once DSH handles the race itself.
+
 ## Known limits
 
 - **No cross-turn KV cache reuse.** Every turn rewrites the request prefix, so the provider re-reads what it already had. Zen mode trades cache for a small context; it will not be cheaper per token on a long conversation with a lot of shared prefix.

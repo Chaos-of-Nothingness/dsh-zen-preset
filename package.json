@@ -1,6 +1,6 @@
 {
   "name": "dsh-zen-preset",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Zen mode (禅模式) for DeepSeek Harness: an agent preset that carries no cross-turn context, with on-demand tools, an auto-created memory file, and searchable session history.",
   "type": "module",
   "exports": {

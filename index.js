@@ -110,7 +110,134 @@ function terms(query) {
     .filter(Boolean)
 }
 
+// ── persistent-pwsh first-character shield ─────────────────────────────────
+//
+// On Windows the first character written into a freshly started pwsh ConPTY
+// can be dropped. The persistent pwsh tool sends every command as one wrapper
+// line whose first statement is `Write-Output '<start marker>'`; losing the
+// leading `W` turns it into `rite-Output`, a CommandNotFound error. The rest
+// of the wrapper (`Invoke-Expression "<command>"`, the end marker) still runs,
+// so the tool completes normally and the error text is returned to the model
+// as part of the command output — noise that costs tokens on every request of
+// the turn and invites pointless retries.
+//
+// The fix is a one-character pad: when a send carries the pwsh wrapper (or
+// pwsh's own startup preamble), prepend one harmless space. PowerShell ignores
+// leading whitespace, so a send that arrives intact behaves exactly as before;
+// a send that loses its first character loses the space instead of the `W`.
+//
+// The row that carries `terminalShield: true` sits inside the preset's
+// `persistent-shell` group, because that group isolates `terminals`: only a
+// row in the same scope sees the same TerminalSessionService instance the
+// pwsh tool writes through.
+
+/** Config flag of the companion row mounted inside the persistent-shell group. */
+const TERMINAL_SHIELD_FLAG = 'terminalShield'
+/** Marks the wrapped service/session; shared across module instances via Symbol.for. */
+const TERMINAL_SHIELD = Symbol.for('dsh-zen-preset/terminal-shield')
+/** Cordis' handle on the raw service behind its traceable proxy. */
+const CORDIS_ORIGINAL = Symbol.for('cordis.original')
+/** First statement of the wrapper `@deepseek-ai/dsh-tool-pwsh-persistent` builds per command. */
+const PWSH_WRAPPER_PREFIX = "Write-Output '__DSH_PERSISTENT_PWSH_START_"
+/** First statement of the pwsh startup preamble `@deepseek-ai/dsh-terminal-bash` writes once per session. */
+const PWSH_STARTUP_PREFIX = '[Console]::OutputEncoding = [System.Text.UTF8Encoding]'
+
+/**
+ * Add the one-space pad to a pwsh send, leaving every other request untouched.
+ * @param {object} request - TerminalSendRequest (`text`, `submit`, `signal`).
+ * @returns {object} the original request, or a copy whose text has the pad.
+ */
+export function shieldTerminalRequest(request) {
+  if (request === null || typeof request !== 'object') return request
+  const text = request.text
+  if (typeof text !== 'string' || text.length === 0) return request
+  if (!text.startsWith(PWSH_WRAPPER_PREFIX) && !text.startsWith(PWSH_STARTUP_PREFIX)) return request
+  return { ...request, text: ` ${text}` }
+}
+
+/**
+ * Wrap the isolated terminals service so every pwsh wrapper send gets the pad.
+ * Idempotent, and restores the prototype method when the owning scope disposes.
+ * @param {object} scope - Cordis context that provides `terminals`.
+ * @returns {boolean} whether the shield is installed.
+ */
+export function installTerminalShield(scope) {
+  let service
+  try {
+    service = scope.get('terminals')
+  } catch {
+    service = undefined
+  }
+  if (service === undefined || service === null) return false
+  // `scope.get` hands back a traceable proxy; own-property writes and identity
+  // checks belong on the raw service object behind it.
+  const raw = service[CORDIS_ORIGINAL] ?? service
+  if (raw[TERMINAL_SHIELD] === true) return true
+  const originalStartSend = raw.startSend
+  if (typeof originalStartSend !== 'function') return false
+
+  raw.startSend = function zenShieldedStartSend(owner, id, request) {
+    return originalStartSend.call(raw, owner, id, shieldTerminalRequest(request))
+  }
+
+  // The pwsh startup preamble is written by the backend's own LocalPtySession
+  // (not through terminals.startSend), so wrap the session factory as well.
+  // Best effort: the service-level pad above already covers every model command,
+  // which is where the reported `rite-Output` error came from.
+  try {
+    const backend = raw.backends?.get?.('shell')
+    if (backend && typeof backend.createSession === 'function' && backend[TERMINAL_SHIELD] !== true) {
+      const originalCreateSession = backend.createSession
+      backend.createSession = function zenShieldedCreateSession(terminal, config) {
+        const session = originalCreateSession.call(backend, terminal, config)
+        try {
+          if (session && typeof session.startSend === 'function' && session[TERMINAL_SHIELD] !== true) {
+            const originalSessionSend = session.startSend
+            session.startSend = function zenShieldedSessionSend(request) {
+              return originalSessionSend.call(session, shieldTerminalRequest(request))
+            }
+            session[TERMINAL_SHIELD] = true
+          }
+        } catch {
+          /* leave this session unshielded rather than fail the spawn */
+        }
+        return session
+      }
+      backend[TERMINAL_SHIELD] = true
+    }
+  } catch {
+    /* optional startup coverage */
+  }
+
+  raw[TERMINAL_SHIELD] = true
+  try {
+    scope.effect(() => () => {
+      try {
+        if (raw.startSend === undefined || raw.startSend.name === 'zenShieldedStartSend') delete raw.startSend
+        delete raw[TERMINAL_SHIELD]
+      } catch {
+        /* the service is being torn down with its scope anyway */
+      }
+    }, 'zen-mode: terminal shield cleanup')
+  } catch {
+    /* cleanup is best effort */
+  }
+  return true
+}
+
 export async function apply(ctx, config) {
+  // Companion row inside the isolated `persistent-shell` group: install the
+  // pad and nothing else. It must not register a second `tools` tool or a
+  // second set of collapse listeners.
+  if (config?.terminalShield === true) {
+    ctx.inject(['terminals'], (scope) => {
+      if (!installTerminalShield(scope)) {
+        scope.logger?.warn?.('zen-mode: terminals service unavailable; the pwsh first-character shield was not installed')
+      }
+    })
+    return
+  }
+
   const memoryPath = typeof config?.memoryPath === 'string' && config.memoryPath.length > 0
     ? config.memoryPath
     : DEFAULT_MEMORY_PATH

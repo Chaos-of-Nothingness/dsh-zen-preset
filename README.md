@@ -144,6 +144,18 @@ pwsh使用命令，tools查找工具。
 - **一次只读一条事件**：没有整段 transcript 导出工具；要带回上下文得自己摘要。
 - `tools` 的 `search` 是「所有词都命中」的 AND 匹配；查询太具体（例如 `web search browse fetch url`）可能什么都搜不到，换个更短的关键词。
 
+## Windows pwsh 首字符垫片（1.0.1）
+
+Windows 的 ConPTY 在新建 pwsh 会话时偶尔会吞掉写入的第一个字符。持久 `pwsh` 工具把每条命令包成一行外壳，第一条语句是 `Write-Output '<起始标记>'`；丢掉开头的 `W` 就变成 `rite-Output`（CommandNotFound）。外壳后面的 `Invoke-Expression` 与结束标记照常执行，所以工具「正常完成」，只是把这段报错混进命令输出交给模型——既污染上下文、多花 token，也容易让模型误以为命令失败而重试。
+
+1.0.1 起，预设的 `persistent-shell` 隔离组里多了一行 `shell-shield`（同一插件的 `terminalShield: true` 模式）：
+
+- 只做一件事：把发给 pwsh 的**外壳文本**（以 `Write-Output '__DSH_PERSISTENT_PWSH_START_` 开头）和 **pwsh 启动前言**（以 `[Console]::OutputEncoding = [System.Text.UTF8Encoding]` 开头）前面加一个无害的空格；
+- 正常情况下 PowerShell 忽略行首空白，行为不变；若首字符被吞，被吞的是这个空格，`Write-Output` 完整到达；
+- 其他任何发送内容原样放行；
+- 必须在隔离组内部安装，因为只有同一作用域的插件行才拿得到 `pwsh` 工具写入的那个 `terminals` 服务实例；
+- 这是对 DSH 终端层竞态的插件侧兜底，不修改 DSH 安装包；上游修好后可以移除（删掉 `shell-shield` 行即可）。
+
 ## 开发
 
 ```powershell
@@ -151,16 +163,18 @@ pwsh使用命令，tools查找工具。
 $env:DSH_INSTALL_DIR = "C:\...\resources\app.asar\dsh\node_modules\@deepseek-ai\dsh"
 & "C:\...\DeepSeek Harness.exe" scripts\smoke.cjs        # 最小冒烟
 & "C:\...\DeepSeek Harness.exe" scripts\preview-request.cjs  # 预览渲染后的系统提示词与工具
+& "C:\...\DeepSeek Harness.exe" scripts\cordis-shield-check.mjs  # 用真实 Cordis 验证隔离作用域里的垫片
+node scripts\shield-smoke.mjs                            # 垫片单元测试（纯 Node）
 ```
 
 | 文件 | 作用 |
 |---|---|
-| `index.js` | 插件本体：系统提示词变量、`tools` 工具、过滤 root 遮蔽、历史折叠、记忆文件创建 |
-| `cordis.patch.yml` | 插入 `zen` 预设与它的所有插件行 |
+| `index.js` | 插件本体：系统提示词变量、`tools` 工具、过滤 root 遮蔽、历史折叠、记忆文件创建、pwsh 首字符垫片 |
+| `cordis.patch.yml` | 插入 `zen` 预设与它的所有插件行（含隔离组里的 `shell-shield`） |
 | `docs/DETAIL.md` | 行为、配置与取舍的详细说明 |
 | `locale/` | 插件管理器的标题、描述、详情页 |
 | `icon.svg` | 圆相（Ensō）图标 |
-| `scripts/` | 冒烟测试与请求预览（不随 npm 包发布，但在仓库里） |
+| `scripts/` | 冒烟测试、请求预览与垫片测试（不随 npm 包发布，但在仓库里） |
 | `LICENSE` | AGPL-3.0-or-later |
 
 ## 许可证
