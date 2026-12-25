@@ -1,0 +1,569 @@
+/**
+ * dsh-zen-preset — the 禅模式 (Zen mode) agent preset for DeepSeek Harness.
+ * An agent preset that carries no cross-turn context.
+ *
+ * Copyright (C) 2026 Chaos-of-Nothingness
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Two pieces:
+ *
+ *  1. Per-turn collapse. `dsh-agent-loop` derives every model request from the
+ *     session's message surface, so making the model forget is a matter of
+ *     making that surface hold nothing. On the first `agent/pre-step` of a turn
+ *     the turn is already open and this turn's messages are not queued yet, so
+ *     one `surfaceOp: replace` over the history (minus the protected system
+ *     head) leaves exactly "system prompt + this turn". The append-only log is
+ *     untouched: fork, resume, replay, and the human transcript keep everything.
+ *
+ *  2. A `tools` tool — one tool, one `mode` argument (`search`, `load`,
+ *     `unload`) over every tool this preset mounts. Everything except the
+ *     terminal and `tools` itself starts masked by a root registry that only
+ *     admits `pinned` plus the loaded names; `load` lifts the mask for the
+ *     named tools on the calling agent only. A `restrict()` layer cannot do
+ *     this job because a tool registered into the agent's own scope is exempt
+ *     from restrictions; see the `remask` note below.
+ *
+ * The memory file is not read into the prompt: `persona` runs with
+ * `complete: true`, so exactly one system section survives, and it names the
+ * file through `{{zen_memory_path}}`. The plugin creates it together with its
+ * directory the first time an agent of this mode is announced — a fresh file
+ * holds the marker `暂无记忆` — so the pointer never has to point at a missing
+ * path; the model reads and writes it with the terminal.
+ */
+
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+export const name = 'zen-mode'
+
+/**
+ * Resolve a dsh package to an importable specifier.
+ *
+ * Two packages are reached this way: `@deepseek-ai/dsh-llm` (`createUserMessage`
+ * is how the collapse appends its replacement message) and
+ * `@deepseek-ai/dsh-tool-registry-native` (`NativeToolRegistry` backs the
+ * filtered root registry the mask installs).
+ *
+ * `@deepseek-ai/*` packages live in the dsh installation, not beside this
+ * plugin, so a bare dynamic import fails with ERR_MODULE_NOT_FOUND. On Windows
+ * the resolved absolute path is rejected by the ESM loader unless it is a
+ * `file://` URL, so both steps happen here.
+ *
+ * `createRequire` must come from `node:module` imported statically: this file
+ * is an ES module, where `require` is not a defined global, so a call through
+ * it would throw and the old fallback would silently return the bare name —
+ * which is exactly the specifier that cannot be resolved.
+ */
+const moduleSpecifier = (name) => {
+  const anchors = [
+    process.env.DSH_INSTALL_DIR,
+    path.join(path.dirname(process.execPath), 'resources', 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh'),
+  ].filter((anchor) => typeof anchor === 'string' && anchor.length > 0)
+  for (const anchor of anchors) {
+    try {
+      return pathToFileURL(createRequire(path.join(anchor, 'package.json')).resolve(name)).href
+    } catch {
+      /* try the next anchor */
+    }
+  }
+  return name
+}
+
+let llmModule
+const llm = () => (llmModule ??= import(moduleSpecifier('@deepseek-ai/dsh-llm')))
+
+/**
+ * No `inject`: a preset row that declares a service nothing provides sits
+ * `pending`, and a pending row makes the whole preset report `broken`, which
+ * hides it from the mode picker entirely. Everything below is reached through
+ * `ctx.get(...)` and tolerated when absent.
+ */
+export const inject = []
+
+const MODES = ['search', 'load', 'unload']
+const DEFAULT_MEMORY_PATH = '.zen/memory.md'
+/** Content of a freshly created memory file: a marker, not an empty document. */
+const EMPTY_MEMORY_NOTE = '暂无记忆'
+const SEARCH_LIMIT = 40
+
+/**
+ * Tools this mode always leaves visible: itself, and the shell that is the
+ * whole point of the mode. A `pinned` config entry adds to this list; it never
+ * replaces it, because masking the shell would leave the model with nothing.
+ */
+const ALWAYS_VISIBLE = new Set(['tools', 'pwsh', 'bash'])
+
+/** First description line, whitespace collapsed, capped. */
+function summarize(description, limit = 88) {
+  const [first = ''] = String(description ?? '').trim().split('\n', 1)
+  const line = first.replaceAll(/\s+/g, ' ').trim()
+  return line.length <= limit ? line : `${line.slice(0, limit - 1)}…`
+}
+
+/** Split a query into lowercase terms. */
+function terms(query) {
+  return String(query ?? '')
+    .toLowerCase()
+    .split(/[^a-z0-9_\u4e00-\u9fff]+/u)
+    .filter(Boolean)
+}
+
+export async function apply(ctx, config) {
+  const memoryPath = typeof config?.memoryPath === 'string' && config.memoryPath.length > 0
+    ? config.memoryPath
+    : DEFAULT_MEMORY_PATH
+  /** Names this plugin never masks or offers, on top of ALWAYS_VISIBLE. */
+  const pinned = new Set([
+    ...ALWAYS_VISIBLE,
+    ...(Array.isArray(config?.pinned) ? config.pinned.map(String) : []),
+  ])
+  const truncate = config?.truncate !== false
+
+  // The native root registry class this mode builds its filtered view on — the
+  // same one the composition's own `tool-registry-native` row uses. Imported
+  // through the installation anchor: this plugin is a workspace link, so a
+  // bare package import would not resolve.
+  const { NativeToolRegistry } = await import(moduleSpecifier('@deepseek-ai/dsh-tool-registry-native'))
+
+  // ── memory pointer ────────────────────────────────────────────────────────
+
+  const memoryPathFor = (session) => {
+    let cwd
+    try {
+      cwd = ctx.get('workingDirectory')?.get(session)
+    } catch {
+      cwd = undefined
+    }
+    if (typeof cwd !== 'string' || cwd.length === 0) return memoryPath
+    return `${cwd.replace(/[\\/]+$/, '')}/${memoryPath}`
+  }
+
+  /**
+   * Make sure the memory file the persona points at exists before the model
+   * looks for it: `<cwd>/<memoryPath>` is created with its directory, and a
+   * fresh one starts with the marker `暂无记忆` rather than being blank.
+   *
+   * The path is only known once the session has a working directory, so a call
+   * without one does nothing and a later hook retries. An existing file is
+   * never touched — the exclusive create (`wx`) also makes a concurrent
+   * creator harmless, and a directory that already exists is fine. Failure is
+   * logged and never thrown: an unwritable memory path must not break the mode.
+   */
+  const ensureMemoryFile = (session) => {
+    if (session === undefined || session === null) return
+    let cwd
+    try {
+      cwd = ctx.get('workingDirectory')?.get(session)
+    } catch {
+      cwd = undefined
+    }
+    if (typeof cwd !== 'string' || cwd.length === 0) return
+    const target = path.resolve(cwd, memoryPath)
+    try {
+      mkdirSync(path.dirname(target), { recursive: true })
+      writeFileSync(target, EMPTY_MEMORY_NOTE, { flag: 'wx' })
+    } catch (error) {
+      if (error?.code !== 'EEXIST') {
+        ctx.logger?.warn?.('zen-mode: could not create the memory file %s: %s', target, String(error))
+      }
+    }
+  }
+
+  // Registered only when the scope actually provides the registry, so a row
+  // whose provider is absent degrades to a no-op instead of throwing.
+  const systemPrompt = (() => {
+    try {
+      return ctx.get('systemPrompt')
+    } catch {
+      return undefined
+    }
+  })()
+  if (typeof systemPrompt?.variable === 'function') {
+    systemPrompt.variable('zen_memory_path', ({ session }) => memoryPathFor(session))
+    systemPrompt.variable('zen_memory_file', () => memoryPath)
+  }
+
+  // ── the mask ──────────────────────────────────────────────────────────────
+
+  /** Per-agent: names the model loaded. */
+  const loadedOf = new WeakMap()
+  /** Per-agent: the NativeToolRegistry behind the filtered root. */
+  const poolOf = new WeakMap()
+  /** Per-agent: disposer of the filtered root installed for it. */
+  const maskOf = new WeakMap()
+
+  /**
+   * One agent's tool registry, reached through its own context so the lookup
+   * never depends on a service this row declared.
+   */
+  const registryOf = (agent) => {
+    try {
+      return agent?.ctx?.get('tools')
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * The full tool pool for one agent, read fresh on every call.
+   *
+   * After the filtered root is installed, `registry.getAll(agent)` returns the
+   * masked view, so the complete set is read from the root's backing registry
+   * instead. `search` must see the masked-out names: that is how the model
+   * discovers what it can `load` back.
+   *
+   * Never cached: `getAll` throws `ToolRegistryUnavailableError` until a root
+   * registry exists for the scope, and an agent can be announced before the
+   * composition finishes wiring its tools. A cached failure would leave an
+   * empty pool forever — the original cause of the mode paying for every host
+   * tool schema while its system prompt looked right.
+   */
+  const readPool = (agent) => {
+    const back = poolOf.get(agent)
+    if (back !== undefined) {
+      try {
+        return new Map(back.getAll(agent).map((entry) => [entry.name, entry]))
+      } catch (error) {
+        ctx.logger?.warn?.('zen-mode: could not read the tool pool: %s', String(error))
+        return undefined
+      }
+    }
+    const registry = registryOf(agent)
+    if (registry === undefined) return undefined
+    try {
+      return new Map([...registry.getAll(agent)].map((entry) => [entry.name, entry]))
+    } catch (error) {
+      ctx.logger?.warn?.('zen-mode: could not read the tool pool yet: %s', String(error))
+      return undefined
+    }
+  }
+
+  /**
+   * Install the mask for one agent: a native root registry on the agent's own
+   * scope whose `getAll` and `get` admit only `pinned` plus what the model
+   * loaded.
+   *
+   * `ctx.tools.restrict()` cannot do this job. A tool registered into the
+   * viewing scope's OWN layer is exempt from every restriction — `registered()`
+   * returns that candidate before consulting `admits()`, and `visible()` adds
+   * the own layer's candidates back after filtering the inherited ones. The
+   * CUA plugin registers its `cua_run_code` into exactly such a scope
+   * (`createScope(agent.ctx, agent)`, keyed by the agent object — the same
+   * object `ToolStep.capture` passes as the viewing scope). So the CUA tool
+   * walked straight past `restrict()` and cost 1170 of the mode's 1300 tool
+   * tokens. A root replaces the lookup instead of narrowing the inherited set,
+   * so its filter sees those own-scope contributions too.
+   *
+   * The predicate reads the live `loadedOf` set, so installing happens once per
+   * agent and `load`/`unload` only mutate that set.
+   */
+  const remask = (agent) => {
+    if (maskOf.has(agent)) return
+    const registry = registryOf(agent)
+    if (registry === undefined) return
+    const base = new NativeToolRegistry()
+    const visible = (name) => pinned.has(name) || (loadedOf.get(agent)?.has(name) ?? false)
+    const view = {
+      register: base.register.bind(base),
+      include: base.include.bind(base),
+      get: (name, scope) => (visible(name) ? base.get(name, scope) : undefined),
+      getAll: (scope) => base.getAll(scope).filter((tool) => visible(tool.name)),
+    }
+    try {
+      poolOf.set(agent, base)
+      maskOf.set(agent, registry.setRoot(view))
+    } catch (error) {
+      poolOf.delete(agent)
+      ctx.logger?.warn?.('zen-mode: could not install the tool mask: %s', String(error))
+    }
+  }
+
+  ctx.on('agent/created', ({ agent }) => {
+    if (!loadedOf.has(agent)) loadedOf.set(agent, new Set())
+    ensureMemoryFile(agent?.session)
+    remask(agent)
+  })
+
+  // `agent/created` can arrive before the composition has finished wiring its
+  // tool services. `agent/status` turns `running` before every turn, ahead of
+  // the step that captures the tool list, so this retries an install that was
+  // skipped earlier. It is a no-op once the filtered root is in place.
+  ctx.on('agent/status', ({ agent, status }) => {
+    if (status !== 'running') return
+    if (!loadedOf.has(agent)) loadedOf.set(agent, new Set())
+    remask(agent)
+  })
+
+  ctx.on('agent/disposed', ({ agent }) => {
+    // The agent's scope disposes the installed root with it; drop our bookkeeping.
+    loadedOf.delete(agent)
+    poolOf.delete(agent)
+    maskOf.delete(agent)
+  })
+
+  // ── the `tools` tool ──────────────────────────────────────────────────────
+
+  /**
+   * Build the tool definition by hand rather than through `defineTool` from
+   * `@deepseek-ai/dsh-tools`.
+   *
+   * `defineTool` lives in the dsh installation, and this plugin is a workspace
+   * link, so reaching it needs a resolved `file://` specifier plus a dynamic
+   * import. That is one more failure mode whose only symptom is the preset
+   * silently disappearing from the picker, and the composition this mode
+   * offers is a raw JSON Schema anyway — `register` accepts a definition
+   * object verbatim (it validates only name, output and parameters), which is
+   * exactly what the swarm plugin does.
+   */
+  const define = async () => {
+    const registry = (() => {
+      try {
+        return ctx.get('tools')
+      } catch {
+        return undefined
+      }
+    })()
+    if (registry === undefined) {
+      ctx.logger?.warn?.('zen-mode: no tool registry in this scope; the tools tool is not offered')
+      return
+    }
+    registry.register({
+      name: 'tools',
+      // One line only: `mode` is self-describing through its enum, and the two
+      // argument names do not say which mode reads them.
+      description: 'query is for search; names is for load and unload.',
+      // A raw JSON Schema, the shape `register` expects from a plain definition.
+      // `additionalProperties` is deliberately left out: `defineTool` does not
+      // emit it either, and adding it would reject a call that carries an extra
+      // key where the original accepted it.
+      parameters: {
+        type: 'object',
+        properties: {
+          mode: { type: 'string', enum: MODES },
+          query: { type: 'string' },
+          names: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['mode'],
+      },
+      output: {
+        schema: { type: 'string' },
+        render: (_args, value) => [{ type: 'text', text: String(value) }],
+      },
+      isConcurrencySafe: () => false,
+      async execute(args, exec) {
+        const mode = String(args?.mode ?? '')
+        if (!MODES.includes(mode)) throw new Error(`tools: mode must be one of ${MODES.join(', ')}`)
+
+        const agent = exec?.agent
+        if (agent === undefined) throw new Error('tools: this call has no owning agent')
+
+        const pool = readPool(agent)
+        if (pool === undefined) throw new Error('tools: no tool registry is available to search yet')
+        const loaded = loadedOf.get(agent) ?? new Set()
+        const offerable = [...pool.values()]
+          .filter((entry) => !pinned.has(entry.name))
+          .sort((left, right) => (left.name < right.name ? -1 : 1))
+
+        if (mode === 'search') {
+          const wanted = terms(args?.query)
+          const hits = offerable.filter((entry) => {
+            if (wanted.length === 0) return true
+            const haystack = `${entry.name} ${entry.description ?? ''}`.toLowerCase()
+            return wanted.every((term) => haystack.includes(term))
+          })
+          if (hits.length === 0) return `No tool matches ${JSON.stringify(String(args?.query ?? ''))}.`
+          const shown = hits.slice(0, SEARCH_LIMIT)
+          const lines = shown.map((entry) => {
+            const mark = loaded.has(entry.name) ? '[loaded]' : '[not loaded]'
+            const summary = summarize(entry.description)
+            return summary === '' ? `- ${entry.name} ${mark}` : `- ${entry.name} ${mark}: ${summary}`
+          })
+          const more = hits.length > shown.length
+            ? `\n(${hits.length - shown.length} more — narrow the query.)`
+            : ''
+          return [`${hits.length} of ${offerable.length} loadable tools:`, ...lines].join('\n') + more
+        }
+
+        const names = Array.isArray(args?.names) ? args.names.map(String) : []
+        if (names.length === 0) throw new Error(`tools: mode=${mode} needs a non-empty names array`)
+        const known = new Set(offerable.map((entry) => entry.name))
+        const unknown = names.filter((toolName) => !known.has(toolName))
+        if (unknown.length > 0) {
+          throw new Error(
+            `tools: unknown tool${unknown.length > 1 ? 's' : ''} ${unknown.map((n) => `"${n}"`).join(', ')}; run mode=search first`,
+          )
+        }
+
+        const next = new Set(loaded)
+        if (mode === 'load') for (const toolName of names) next.add(toolName)
+        else for (const toolName of names) next.delete(toolName)
+        loadedOf.set(agent, next)
+        remask(agent)
+
+        if (mode === 'load') {
+          const added = names.filter((toolName) => !loaded.has(toolName))
+          const present = names.filter((toolName) => loaded.has(toolName))
+          return [
+            ...added.length > 0 ? [`Loaded: ${added.join(', ')}. Callable from your next step onward.`] : [],
+            ...present.length > 0 ? [`Already loaded: ${present.join(', ')}.`] : [],
+          ].join('\n') || 'Nothing to load.'
+        }
+        const removed = names.filter((toolName) => loaded.has(toolName))
+        const missing = names.filter((toolName) => !loaded.has(toolName))
+        return [
+          ...removed.length > 0 ? [`Unloaded: ${removed.join(', ')}.`] : [],
+          ...missing.length > 0 ? [`Not loaded: ${missing.join(', ')}.`] : [],
+        ].join('\n') || 'Nothing to unload.'
+      },
+    })
+  }
+
+  // ── per-turn collapse ─────────────────────────────────────────────────────
+
+  /** Last turn whose history this plugin already collapsed, per session. */
+  const collapsedThrough = new WeakMap()
+
+  /** Price one shadowed node the way `dsh-token-meter` does. */
+  const priceOf = (session, seq) => {
+    let message
+    try {
+      const event = session.eventAt(seq)
+      if (event === undefined) return 0
+      message = session.deriveEventMessage(event)
+    } catch {
+      return 0
+    }
+    if (message === null || message === undefined) return 0
+    const meter = ctx.get('tokenMeter')
+    if (typeof meter?.estimateMessage === 'function') {
+      try {
+        return meter.estimateMessage(message)
+      } catch {
+        /* fall back below */
+      }
+    }
+    return Math.ceil(JSON.stringify(message.content ?? '').length / 4)
+  }
+
+  /** Call ids whose `tool-call` block sits in this event. */
+  const callsIn = (session, seq) => {
+    try {
+      const event = session.eventAt(seq)
+      if (event?.type !== 'assistant/message') return []
+      return (event.data?.message?.content ?? [])
+        .filter((block) => block.type === 'tool-call')
+        .map((block) => block.id)
+    } catch {
+      return []
+    }
+  }
+
+  /** The call id a `tool/result` answers, if any. */
+  const answeredBy = (session, seq) => {
+    try {
+      const event = session.eventAt(seq)
+      if (event?.type !== 'tool/result') return undefined
+      return event.data?.message?.source?.callId
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * Keep whole call/result pairs inside the shadowed range. An orphan on either
+   * side reaches the provider as a malformed transcript, which the DeepSeek
+   * adapter rejects outright.
+   */
+  const pairsStayWhole = (session, nodes, startIdx, endIdx) => {
+    const calls = new Set()
+    const results = new Set()
+    for (let index = startIdx; index <= endIdx; index += 1) {
+      for (const id of callsIn(session, nodes[index])) calls.add(id)
+      const id = answeredBy(session, nodes[index])
+      if (id !== undefined) results.add(id)
+    }
+    for (const id of calls) if (!results.has(id)) return false
+    for (const id of results) if (!calls.has(id)) return false
+    return true
+  }
+
+  const collapse = async (agent, turn) => {
+    const session = agent?.session
+    if (session?.surface === undefined) return
+    if (collapsedThrough.get(session) === turn) return
+
+    const nodes = [...session.surface.nodes]
+    // Node 0 holds the system prompt and may only be rewritten by a
+    // system/message over exactly that node, so it always stays.
+    let head = 0
+    try {
+      if (nodes.length > 0 && session.eventAt(nodes[0])?.type === 'system/message') head = 1
+    } catch {
+      head = 0
+    }
+    if (nodes.length <= head + 1) {
+      collapsedThrough.set(session, turn)
+      return
+    }
+
+    const startIdx = head
+    let endIdx = nodes.length - 1
+    while (endIdx > startIdx && !pairsStayWhole(session, nodes, startIdx, endIdx)) endIdx -= 1
+    if (endIdx <= startIdx) {
+      collapsedThrough.set(session, turn)
+      return
+    }
+
+    const shadowedSeqs = nodes.slice(startIdx, endIdx + 1)
+    const startSeq = shadowedSeqs[0]
+    const endSeq = shadowedSeqs[shadowedSeqs.length - 1]
+    let shadowedTokenCount = 0
+    for (const seq of shadowedSeqs) shadowedTokenCount += priceOf(session, seq)
+
+    const { createUserMessage } = await llm()
+
+    // Shadow price first: the token fold pairs it with the replacement after.
+    session.append('compaction/prune', {
+      shadowedRange: { start: startSeq, end: endSeq },
+      shadowedSeqs,
+      shadowedTokenCount,
+    })
+    // An empty user message contributes no wire message, so the provider sees
+    // the remaining history and nothing where this range used to be.
+    session.append('user/message', createUserMessage({
+      content: [],
+      source: { kind: 'user' },
+    }), {
+      surfaceOp: { op: 'replace', startSeq, endSeq },
+      sourceEventSeqs: shadowedSeqs,
+    })
+    collapsedThrough.set(session, turn)
+  }
+
+  // ── wiring ────────────────────────────────────────────────────────────────
+
+  ctx.on('agent/pre-step', async ({ agent, turn, step }, next) => {
+    // step 1 is the turn's first step: turn/start is committed and this turn's
+    // messages are not queued yet, so the cut lands exactly between turns.
+    if (step === 1) {
+      // `agent/created` can arrive before the working directory is known; by
+      // the first step it is, and this also covers agents resumed from disk.
+      ensureMemoryFile(agent?.session)
+      if (truncate) {
+        try {
+          await collapse(agent, turn)
+        } catch (error) {
+          ctx.logger?.warn?.('zen-mode: could not collapse history: %s', String(error))
+        }
+      }
+    }
+    return next()
+  })
+
+  // Awaited so the tool exists before the first turn rather than appearing later.
+  return define().catch((error) => {
+    ctx.logger?.error?.('zen-mode: could not register the tools tool: %s', String(error))
+  })
+}

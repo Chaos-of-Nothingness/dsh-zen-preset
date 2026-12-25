@@ -1,0 +1,137 @@
+# Zen bundle ("禅模式").
+#
+# One insert: a new agent preset `zen` that the New Session picker lists.
+#
+# The preset's display name is 禅模式, not 极简模式: the shipped `minimal` preset
+# already occupies 极简模式, and two modes with one name are indistinguishable in
+# the picker.
+#
+# The plugin row lives INSIDE the preset, not at host level. That matters twice
+# over: its `agent/pre-step` listener then only sees agents of this preset, so
+# no other mode loses its history, and the `tools` it registers is offered to
+# this preset's agents alone.
+#
+# The preset restates every row a session in this mode needs, because the Web
+# app disables the host-plane tool rows and hands that choice to each preset.
+# It carries one persistent shell and nothing else visible; every other tool is
+# mounted here but starts masked, and the model unmasks what it needs through
+# `tools`.
+
+- insert:
+    - id: preset-zen
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: zen
+        name: 禅模式
+        description: 跨回合不携带上下文，只有终端和一个 tools 工具按需装载其它能力。
+        order: 6
+        plugins:
+          # complete: true makes this the ONLY system section, so nothing else
+          # (identity opener, tool guidance, runtime context) reaches the model.
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                我处于极简模式，需要尽可能高效的利用token。
+                我没有上下文，只能自维护记忆 {{zen_memory_path}}。
+                pwsh使用命令，tools查找工具。
+              complete: true
+              includeRuntimeContext: false
+
+          # The Host mounts the working-directory context with `required: true`,
+          # and `persona.includeRuntimeContext: false` only suppresses OPTIONAL
+          # contributions. Declaring it here with `required: false` demotes it so
+          # that suppression reaches it too — the model has a shell and can ask
+          # for the directory, and the memory path in the persona is absolute.
+          - id: optional-working-directory-context
+            name: '@deepseek-ai/dsh-working-directory-context'
+            config:
+              required: false
+
+          # The only tool the model starts with, besides `tools`.
+          - id: persistent-shell
+            name: cordis:group
+            group: true
+            isolate:
+              terminals: true
+            config:
+              - id: pty
+                name: '@deepseek-ai/dsh-terminal'
+              - id: shell-pwsh
+                name: '@deepseek-ai/dsh-tool-pwsh-persistent'
+                disabled: !!js process.platform !== 'win32'
+                config:
+                  timeoutMs: 300000
+                  # As short as the package allows: the parameter is named
+                  # `command` and the persona says what pwsh is for, so a
+                  # description here costs more tokens than it saves in mistakes.
+                  # It cannot be `''` — `apply` rejects a blank one, and a
+                  # rejected row makes the whole preset `broken`, which hides
+                  # the mode from the picker with no message anywhere. One
+                  # character is the cheapest value the check accepts.
+                  description: '.'
+              - id: shell-bash
+                name: '@deepseek-ai/dsh-tool-bash-persistent'
+                disabled: !!js process.platform === 'win32'
+                config:
+                  timeoutMs: 300000
+                  # Same rule as the pwsh row above: non-empty, as short as possible.
+                  description: '.'
+              - id: terminal-pwsh
+                name: '@deepseek-ai/dsh-terminal-bash'
+                disabled: !!js process.platform !== 'win32'
+                config:
+                  shellDialect: pwsh
+                  timeoutMs: 300000
+              - id: terminal-bash
+                name: '@deepseek-ai/dsh-terminal-bash'
+                disabled: !!js process.platform === 'win32'
+                config:
+                  timeoutMs: 300000
+
+          # Everything below is mounted but masked until the model loads it.
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          # Session history search/read: `session_search`,
+          # `session_event_search`, `session_trace`, `session_event_trace` and
+          # `session_event_read`. Masked at start like every other optional tool;
+          # `tools` search finds them once the model asks for session history.
+          # They read the append-only session log, so zen's shadowed turns are
+          # readable even though the message surface no longer carries them.
+          # Workspace-scoped: only sessions with the caller's own cwd.
+          - id: tool-session-query
+            name: '@deepseek-ai/dsh-tool-session-query'
+
+          # The mode itself: memory variable, the `tools` tool, and the per-turn
+          # history collapse. Last in the list so every tool above exists by the
+          # time it reads the pool.
+          - id: zen-mode
+            name: 'dsh-zen-preset'
+            config:
+              # Memory file, relative to the session working directory. The
+              # persona names its absolute path; the model reads it with the
+              # terminal, so it costs no prompt tokens until the model asks.
+              memoryPath: .zen/memory.md
+              # Collapse the message surface to "system prompt + this turn" on
+              # the first step of every turn. False keeps ordinary history while
+              # leaving the `tools` tool and the memory pointer in place.
+              truncate: true
+              # Never masked and never listed by `search`.
+              pinned: []

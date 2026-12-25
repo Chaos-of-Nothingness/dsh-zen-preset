@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Zen mode",
+    "description": "An extra agent preset that carries no cross-turn context. Each turn starts from the system prompt plus that turn's messages only, a short persona names a memory file in the workspace, and one `tools` tool searches, loads, and unloads the rest of the tool surface on demand.",
+    "detail": "docs/DETAIL.md"
+  }
+}

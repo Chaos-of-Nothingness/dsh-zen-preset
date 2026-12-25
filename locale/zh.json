@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "禅模式",
+    "description": "额外的 agent 预设：跨回合不携带任何上下文。每一回合只由 system 提示与本回合消息组成，一小段 persona 指明工作区里的记忆文件，再用一个 tools 工具按需搜索、装载、卸载其余工具。",
+    "detail": "docs/DETAIL.md"
+  }
+}

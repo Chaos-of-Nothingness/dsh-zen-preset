@@ -1,0 +1,9 @@
+# dependencies
+node_modules/
+
+# per-workspace zen memory (created at runtime)
+.zen/
+
+# logs and scratch
+*.log
+*.tgz

@@ -1,0 +1,47 @@
+{
+  "name": "dsh-zen-preset",
+  "version": "1.0.0",
+  "description": "Zen mode (禅模式) for DeepSeek Harness: an agent preset that carries no cross-turn context, with on-demand tools, an auto-created memory file, and searchable session history.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "AGPL-3.0-or-later",
+  "author": "Chaos-of-Nothingness",
+  "homepage": "https://github.com/Chaos-of-Nothingness/dsh-zen-preset#readme",
+  "bugs": {
+    "url": "https://github.com/Chaos-of-Nothingness/dsh-zen-preset/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Chaos-of-Nothingness/dsh-zen-preset.git"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "agent-preset",
+    "zen-mode",
+    "zen",
+    "minimal-context",
+    "memory"
+  ],
+  "engines": {
+    "node": ">=20"
+  }
+}
