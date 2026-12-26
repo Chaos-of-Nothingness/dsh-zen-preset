@@ -21,11 +21,19 @@ The session log is untouched. It is append-only and still holds every message, s
 
 | `mode` | What it does |
 |---|---|
-| `search` | Matches a case-insensitive keyword against tool names and descriptions. Omit the query to list the whole pool. Every line marks the tool `[loaded]` or `[not loaded]`. |
+| `search` | **Relevance-ranked** query over tool names and descriptions (see below). Omit the query to list the whole pool. Every line marks the tool `[loaded]` or `[not loaded]`. |
 | `load` | Makes the named tools callable, from the next step onward. |
 | `unload` | Hides them again. |
 
 Search covers **every tool this session can offer**, not just the ones already loaded — that is what makes it a way to discover what you can ask for.
+
+### Search is relevance-ranked
+
+The query is free text, not a filter. Every word votes, and a word that is one of several names for the same need shares its vote with the others (`image` / `picture` / `screenshot` / `图片` / `截图` are one concept; `read` / `view` / `open` / `读` are another). Chinese words are mapped through the same small built-in synonym table to the English words tool descriptions are written in, and a Chinese query is also matched literally by substring.
+
+Per concept a tool is scored on where the match lands: exact name token (12) > name substring (7) > name prefix (6.5) > description token (5) > description prefix (3.5) > description substring (2.5); a one-edit typo scores 5.5 in a name token and 1.6 in a description token. A synonym counts 0.72 of the typed word, a CJK expansion 0.8. Each concept's contribution is scaled by its inverse document frequency, so a word every tool's description contains pulls almost nothing while a rare word pulls strongly; hitting several concepts multiplies the score (up to ×1.88 at five) so a tool that answers the whole query outranks one that answers one word of it. An exact name match and a phrase match add a bonus. Ties go to the shorter name, then alphabetically.
+
+Consequences: `image picture read view screenshot` lists `read_image` first instead of returning nothing; `读图` and `读取图片` reach `read_image`; `搜索会话` ranks the `session_*` tools; `imag` (prefix) and `serach` (one transposition) still find `read_image` and `search`-named tools. At most 10 ranked results are listed, with the total matched count in the header. A query with no usable word — empty, punctuation only, or only stop words — lists the whole offerable pool (up to 80 lines). A genuine miss says so and suggests fewer words or an empty query. This is lexical relevance, not embeddings: an idiomatic phrase outside the synonym table may still miss; tool names themselves never need registering in the table.
 
 Alongside it the preset mounts one persistent shell (`pwsh` on Windows, `bash` elsewhere). That shell is how the model touches the world between tool loads, and how it reads its memory.
 

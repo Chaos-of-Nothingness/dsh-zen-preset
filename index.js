@@ -86,7 +86,10 @@ const MODES = ['search', 'load', 'unload']
 const DEFAULT_MEMORY_PATH = '.zen/memory.md'
 /** Content of a freshly created memory file: a marker, not an empty document. */
 const EMPTY_MEMORY_NOTE = '暂无记忆'
-const SEARCH_LIMIT = 40
+/** How many ranked results a non-empty query shows (most relevant first). */
+const SEARCH_LIMIT = 10
+/** How many tools an empty-query browse-all lists before saying how many were left out. */
+const LIST_LIMIT = 80
 
 /**
  * Tools this mode always leaves visible: itself, and the shell that is the
@@ -102,12 +105,244 @@ function summarize(description, limit = 88) {
   return line.length <= limit ? line : `${line.slice(0, limit - 1)}…`
 }
 
-/** Split a query into lowercase terms. */
-function terms(query) {
-  return String(query ?? '')
-    .toLowerCase()
-    .split(/[^a-z0-9_\u4e00-\u9fff]+/u)
-    .filter(Boolean)
+// ── `tools search`: relevance ranking ──────────────────────────────────────
+//
+// A model searching the pool does not yet know what is in it, and it tends to
+// describe a need in several words ("image picture read view screenshot") or in
+// Chinese. An all-terms-must-match substring test answers that with "No tool
+// matches". Ranking is more forgiving: every word votes, words that mean the
+// same thing share a vote, rare words count more than common ones (idf), and
+// tools that match several words rise to the top. Something is always returned
+// when any word has any pull; the best matches come first.
+
+/** Function words that carry no tool-selection signal; "tool"/"tools" would match nearly everything. */
+const SEARCH_STOP_WORDS = new Set([
+  'a', 'an', 'the', 'to', 'of', 'for', 'and', 'or', 'in', 'on', 'at', 'by', 'with', 'from', 'as', 'is', 'are', 'was', 'were',
+  'be', 'been', 'being', 'it', 'its', 'this', 'that', 'these', 'those', 'i', 'me', 'my', 'we', 'our', 'you', 'your',
+  'can', 'could', 'should', 'would', 'will', 'shall', 'do', 'does', 'did', 'have', 'has', 'had', 'not', 'no', 'but', 'if',
+  'then', 'than', 'so', 'such', 'about', 'into', 'over', 'under', 'up', 'down', 'out', 'off', 'again', 'more', 'most',
+  'some', 'any', 'all', 'one', 'two', 'via', 'per', 'when', 'where', 'which', 'who', 'whom', 'what', 'how', 'why', 'please',
+  'need', 'want', 'let', 'lets', 'tool', 'tools', 'use', 'used', 'using', 'usage', 'able', 'something', 'anything',
+])
+
+/**
+ * Words a user (or model) may say for the same tool need. Each group is one
+ * concept; Chinese words in a group are how a Chinese query reaches an
+ * English description. Kept deliberately small and general — tool-specific
+ * names are matched directly and never need a synonym.
+ */
+const SEARCH_SYNONYM_GROUPS = [
+  ['image', 'images', 'picture', 'pictures', 'pic', 'pics', 'photo', 'photos', 'screenshot', 'screenshots', 'screencap', 'snapshot', 'vision', 'visual', '看图', '读图', '图片', '图像', '截图', '截屏', '照片', '视觉'],
+  ['read', 'reading', 'view', 'viewing', 'open', 'show', 'display', 'inspect', '读取', '查看', '打开', '读', '看'],
+  ['search', 'find', 'finding', 'query', 'lookup', 'locate', 'explore', 'discover', '搜索', '查找', '搜', '找', '检索'],
+  ['file', 'files', 'document', 'documents', 'doc', 'docs', '文件', '文档', '档案'],
+  ['directory', 'directories', 'folder', 'folders', 'dir', 'ls', '目录', '文件夹', '列出'],
+  ['edit', 'modify', 'change', 'replace', 'patch', 'update', 'write', 'create', 'delete', 'move', 'rename', '编辑', '修改', '改', '写入', '写', '删除', '替换', '新建'],
+  ['terminal', 'shell', 'command', 'commands', 'cmd', 'console', 'pwsh', 'powershell', 'bash', 'pty', '终端', '命令', '命令行', '终端机'],
+  ['session', 'sessions', 'conversation', 'conversations', 'chat', 'history', 'trace', 'transcript', 'event', 'events', '会话', '对话', '历史', '聊天', '记录'],
+  ['web', 'webpage', 'page', 'url', 'http', 'https', 'fetch', 'internet', 'online', 'browse', 'browser', '网页', '网络', '联网', '抓取', '浏览'],
+  ['memory', 'remember', 'recall', '记忆', '回忆', '记住'],
+  ['task', 'tasks', 'todo', 'todos', 'plan', 'plans', 'goal', 'goals', 'checklist', '待办', '任务', '计划', '目标'],
+  ['job', 'jobs', 'background', 'async', '后台', '作业'],
+  ['schedule', 'scheduled', 'cron', 'reminder', 'timer', 'automation', '定时', '提醒', '自动化', '排程'],
+  ['agent', 'agents', 'subagent', 'subagents', 'delegate', 'worker', '智能体', '代理', '子代理'],
+  ['team', 'teammates', 'swarm', '协作', '团队'],
+  ['skill', 'skills', '技能'],
+  ['question', 'questions', 'ask', 'asking', 'confirm', 'confirmation', 'clarify', '提问', '询问', '确认', '问'],
+  ['ui', 'render', 'card', 'widget', 'genui', 'interface', '界面', '卡片', '渲染'],
+  ['workflow', 'workflows', '工作流'],
+  ['worktree', 'git', 'branch', 'checkout', '分支', '工作树', '仓库'],
+  ['code', 'program', 'typescript', 'script', '编程', '代码', '脚本'],
+  ['time', 'date', '时间', '日期'],
+  ['python', 'dependencies', 'dependency', 'packages', '依赖', '环境', '包'],
+  ['signal', 'interrupt', 'cancel', 'stop', 'kill', 'terminate', '终止', '取消', '中断'],
+  ['output', 'result', 'results', 'log', 'logs', '输出', '结果', '日志'],
+  ['error', 'fail', 'failed', 'failure', 'bug', '错误', '失败', '报错'],
+  ['test', 'tests', 'testing', '测试'],
+]
+
+/** word → all words meaning the same thing (including itself). */
+const SEARCH_SYNONYMS = (() => {
+  const index = new Map()
+  for (const group of SEARCH_SYNONYM_GROUPS) {
+    for (const word of group) {
+      let set = index.get(word)
+      if (set === undefined) index.set(word, (set = new Set()))
+      for (const other of group) set.add(other)
+    }
+  }
+  return index
+})()
+
+/** CJK ideographs are matched as substrings instead of being split on spaces. */
+const CJK_PATTERN = /[\u3400-\u9fff\uf900-\ufaff]/u
+
+/** Lowercase string form used for every comparison. */
+function normalizeForSearch(value) {
+  return String(value ?? '').toLowerCase()
+}
+
+/** Alphanumeric runs of a string (underscores and punctuation split words). */
+function asciiWords(text) {
+  return normalizeForSearch(text).match(/[a-z0-9]+/g) ?? []
+}
+
+/**
+ * True when Levenshtein(a, b) ≤ 1, also treating one adjacent transposition
+ * ("serach" → "search") as a single slip.
+ */
+function withinOneEdit(left, right) {
+  if (left === right) return true
+  const m = left.length
+  const n = right.length
+  if (Math.abs(m - n) > 1) return false
+  let i = 0
+  while (i < m && i < n && left[i] === right[i]) i += 1
+  if (i === m && i === n) return true
+  if (m === n) {
+    if (left.slice(i + 1) === right.slice(i + 1)) return true
+    return i + 1 < m && left[i] === right[i + 1] && left[i + 1] === right[i] && left.slice(i + 2) === right.slice(i + 2)
+  }
+  return m > n ? left.slice(i + 1) === right.slice(i) : left.slice(i) === right.slice(i + 1)
+}
+
+/** Static, per-entry view of the searchable text. */
+function searchFeatures(entry) {
+  const nameLower = normalizeForSearch(entry.name)
+  const descLower = normalizeForSearch(entry.description ?? '')
+  const nameTokens = asciiWords(nameLower)
+  const descTokens = asciiWords(descLower)
+  return {
+    nameLower,
+    nameSpaced: nameLower.replace(/[_-]+/g, ' '),
+    descLower,
+    nameTokens,
+    descTokens,
+    nameTokenSet: new Set(nameTokens),
+    descTokenSet: new Set(descTokens),
+  }
+}
+
+/**
+ * Weight of one candidate word against one tool. Name hits outweigh
+ * description hits; whole-token hits outweigh prefixes, which outweigh raw
+ * substrings; a single-character typo still gets partial credit.
+ */
+function termWeight(term, f) {
+  if (term.length === 0) return 0
+  if (f.nameTokenSet.has(term) || term === f.nameLower) return 12
+  if (CJK_PATTERN.test(term)) {
+    if (f.nameLower.includes(term)) return 9
+    if (f.descLower.includes(term)) return 5
+    return 0
+  }
+  if (term.length >= 3 && f.nameLower.includes(term)) return 7
+  if (f.descTokenSet.has(term)) return 5
+  for (const token of f.nameTokens) if (term.length >= 3 && token.startsWith(term)) return 6.5
+  for (const token of f.descTokens) if (term.length >= 3 && token.startsWith(term)) return 3.5
+  if (f.descLower.includes(term)) return term.length >= 4 ? 2.5 : 1.1
+  if (term.length >= 4) {
+    if (f.nameTokens.some((token) => withinOneEdit(term, token))) return 5.5
+    if (f.descTokens.some((token) => withinOneEdit(term, token))) return 1.6
+  }
+  return 0
+}
+
+/**
+ * Turn a free-form query into concepts, each a set of candidate words with a
+ * weight factor (the word the user typed counts 1; a synonym 0.72; a CJK
+ * word's English reach 0.8).
+ * @param {string} query - raw query text.
+ * @returns {{ label: string, candidates: { term: string, factor: number }[] }[]}
+ */
+function buildSearchConcepts(query) {
+  const raw = normalizeForSearch(query).trim()
+  if (raw === '') return []
+  const chunks = raw.split(/[\s,，、。;；:：/\\|]+/u).filter(Boolean)
+  const concepts = []
+  for (const chunk of chunks) {
+    if (CJK_PATTERN.test(chunk)) {
+      const literal = [{ term: chunk, factor: 1 }]
+      const chars = [...chunk]
+      if (chars.length > 2) {
+        for (let i = 0; i < chars.length - 1; i += 1) literal.push({ term: chars[i] + chars[i + 1], factor: 0.8 })
+      }
+      concepts.push({ label: chunk, candidates: literal })
+      // Each Chinese word in the chunk that has a synonym group becomes its own
+      // concept, so "读图" votes for both image and read and a tool that answers
+      // both (read_image) outranks one that answers only one of them.
+      for (const [word, set] of SEARCH_SYNONYMS) {
+        if (!CJK_PATTERN.test(word) || !chunk.includes(word)) continue
+        const expansions = [...set].filter((other) => !CJK_PATTERN.test(other))
+        if (expansions.length > 0) {
+          concepts.push({ label: `${word} → en`, candidates: expansions.map((term) => ({ term, factor: 0.8 })) })
+        }
+      }
+      continue
+    }
+    const words = chunk.split(/[^a-z0-9]+/u).filter(Boolean)
+    for (const word of words) {
+      if (SEARCH_STOP_WORDS.has(word)) continue
+      const candidates = [{ term: word, factor: 1 }]
+      const set = SEARCH_SYNONYMS.get(word)
+      if (set !== undefined) {
+        for (const synonym of set) if (synonym !== word && !CJK_PATTERN.test(synonym)) candidates.push({ term: synonym, factor: 0.72 })
+      }
+      concepts.push({ label: word, candidates })
+    }
+  }
+  return concepts
+}
+
+/**
+ * Rank the offerable tools against a query (pure; exported for tests).
+ * @param {{ name: string, description?: string }[]} entries - offerable tools.
+ * @param {string} query - free-form text.
+ * @returns {{ entry: object, score: number, matched: number }[]} best first; empty when the query has no usable word.
+ */
+export function rankTools(entries, query) {
+  const concepts = buildSearchConcepts(query)
+  if (concepts.length === 0 || entries.length === 0) return []
+  const features = entries.map((entry) => searchFeatures(entry))
+  // best raw weight per (entry, concept)
+  const weights = features.map(() => new Array(concepts.length).fill(0))
+  for (let j = 0; j < concepts.length; j += 1) {
+    const concept = concepts[j]
+    let df = 0
+    for (let i = 0; i < features.length; i += 1) {
+      let best = 0
+      for (const candidate of concept.candidates) {
+        const w = termWeight(candidate.term, features[i]) * candidate.factor
+        if (w > best) best = w
+      }
+      weights[i][j] = best
+      if (best > 0) df += 1
+    }
+    concept.idf = Math.log(1 + (features.length - df + 0.5) / (df + 0.5))
+  }
+  const phrase = normalizeForSearch(query).replace(/\s+/g, ' ').trim()
+  const phraseUnder = phrase.replace(/\s+/g, '_')
+  const scored = []
+  for (let i = 0; i < features.length; i += 1) {
+    let score = 0
+    let matched = 0
+    for (let j = 0; j < concepts.length; j += 1) {
+      if (weights[i][j] > 0) {
+        score += weights[i][j] * concepts[j].idf
+        matched += 1
+      }
+    }
+    if (matched === 0) continue
+    if (concepts.length > 1) score *= 1 + 0.22 * (matched - 1)
+    const f = features[i]
+    if (phrase.length >= 3 && (f.nameLower.includes(phrase) || f.nameSpaced.includes(phrase) || f.descLower.includes(phrase))) score += 8
+    if (f.nameLower === phrase || f.nameLower === phraseUnder) score += 40
+    scored.push({ entry: entries[i], score, matched })
+  }
+  scored.sort((left, right) => right.score - left.score
+    || left.entry.name.length - right.entry.name.length
+    || (left.entry.name < right.entry.name ? -1 : left.entry.name > right.entry.name ? 1 : 0))
+  return scored
 }
 
 // ── persistent-pwsh first-character shield ─────────────────────────────────
@@ -494,23 +729,30 @@ export async function apply(ctx, config) {
           .sort((left, right) => (left.name < right.name ? -1 : 1))
 
         if (mode === 'search') {
-          const wanted = terms(args?.query)
-          const hits = offerable.filter((entry) => {
-            if (wanted.length === 0) return true
-            const haystack = `${entry.name} ${entry.description ?? ''}`.toLowerCase()
-            return wanted.every((term) => haystack.includes(term))
-          })
-          if (hits.length === 0) return `No tool matches ${JSON.stringify(String(args?.query ?? ''))}.`
-          const shown = hits.slice(0, SEARCH_LIMIT)
-          const lines = shown.map((entry) => {
+          const query = String(args?.query ?? '').trim()
+          const lineOf = (entry) => {
             const mark = loaded.has(entry.name) ? '[loaded]' : '[not loaded]'
             const summary = summarize(entry.description)
             return summary === '' ? `- ${entry.name} ${mark}` : `- ${entry.name} ${mark}: ${summary}`
-          })
-          const more = hits.length > shown.length
-            ? `\n(${hits.length - shown.length} more — narrow the query.)`
+          }
+          const concepts = buildSearchConcepts(query)
+          if (concepts.length === 0) {
+            // No usable query word (empty, or only punctuation/stop words): browse the whole pool.
+            const shown = offerable.slice(0, LIST_LIMIT)
+            const more = offerable.length > shown.length
+              ? `\n(${offerable.length - shown.length} more not shown — add a keyword to narrow the list.)`
+              : ''
+            return [`${offerable.length} loadable tools:`, ...shown.map(lineOf)].join('\n') + more
+          }
+          const ranked = rankTools(offerable, query)
+          if (ranked.length === 0) {
+            return `No tool matches ${JSON.stringify(query)}. Try a shorter or more general word, or call search with an empty query to list all ${offerable.length} loadable tools.`
+          }
+          const shown = ranked.slice(0, SEARCH_LIMIT)
+          const more = ranked.length > shown.length
+            ? `\n(${ranked.length - shown.length} more matched — add a more specific word to bring them up.)`
             : ''
-          return [`${hits.length} of ${offerable.length} loadable tools:`, ...lines].join('\n') + more
+          return [`Top ${shown.length} of ${offerable.length} loadable tools for ${JSON.stringify(query)} (most relevant first):`, ...shown.map((hit) => lineOf(hit.entry))].join('\n') + more
         }
 
         const names = Array.isArray(args?.names) ? args.names.map(String) : []

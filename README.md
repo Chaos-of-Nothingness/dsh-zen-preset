@@ -39,9 +39,9 @@ git clone https://github.com/Chaos-of-Nothingness/dsh-zen-preset.git
 3. 需要别的能力时，用 `tools`：
 
 ```jsonc
-{ "mode": "search", "query": "web search" }          // 搜名字和描述，多个词为 AND
-{ "mode": "load",   "names": ["web_search"] }         // 下一步起可见、可调用
-{ "mode": "unload", "names": ["web_search"] }         // 再藏起来
+{ "mode": "search", "query": "image picture screenshot" }  // 相关性排序：近义词/中文都能搜
+{ "mode": "load",   "names": ["read_image"] }         // 下一步起可见、可调用
+{ "mode": "unload", "names": ["read_image"] }         // 再藏起来
 { "mode": "search" }                                  // 不给 query：列出全部可装载工具
 ```
 
@@ -72,6 +72,12 @@ pwsh使用命令，tools查找工具。
 `tools` 工具只有一个参数面：`mode`（`search` / `load` / `unload`）、`query`、`names`。
 
 - 被遮蔽的工具**仍然在池子里**：`search` 读的是完整池，所以能看到被藏起来的名字和描述
+- `search` 是**相关性排序**，不是「全部词都要命中」：
+  - 查询按空格拆词，每个词都会投票；**近义词**合并成同一票（`image` / `picture` / `screenshot` / `图片` / `截图` 同组）；
+  - **中文查询**会通过同义词表映射到英文工具描述（`读图` / `读取图片` → `read_image`，`搜索会话` → `session_*`，`终端命令` → `terminal_*`……）；
+  - 工具名命中比描述命中权重大；整词 > 前缀 > 子串；允许**一个拼写错误或相邻字母颠倒**（`serach` → `search`）；
+  - 罕见词权重更高（idf），命中多个查询词的排更前；结果标 `[loaded]` / `[not loaded]`，最多列最相关的 10 个并注明还有多少命中；
+  - `query` 为空（或只有标点/停用词）时列出全部可装载工具（上限 80 个）。
 - `load` 后**下一步**起出现在模型的工具列表里，可以调用
 - `unload` 再次隐藏
 - 固定不可卸载的只有 `tools` 自己与 shell；配置项 `pinned` 可追加
@@ -142,7 +148,7 @@ pwsh使用命令，tools查找工具。
 - **版本耦合**：插件依赖 DSH 的内部包与 API（`dsh-tools`、`dsh-scope`、`dsh-tool-registry-native`、`dsh-llm` 等，经安装目录解析），在 DSH 0.3.0-rc.4 上测试通过。DSH 升级后可能需要跟进适配。
 - **会话历史工具是工作区作用域的**：跨工作区的会话读不到。
 - **一次只读一条事件**：没有整段 transcript 导出工具；要带回上下文得自己摘要。
-- `tools` 的 `search` 是「所有词都命中」的 AND 匹配；查询太具体（例如 `web search browse fetch url`）可能什么都搜不到，换个更短的关键词。
+- `tools` 的 `search` 是词法相关性排序（同义词表 + 子串/前缀/拼写容错 + idf），不是语义向量搜索：非常口语化的说法仍可能命中不到，多试一两个关键词或直接用空 query 浏览全部即可。同义词表是内置的通用词表，新增工具名不需要登记，靠名字本身就能被搜到。
 
 ## Windows pwsh 首字符垫片（1.0.1）
 
@@ -165,6 +171,7 @@ $env:DSH_INSTALL_DIR = "C:\...\resources\app.asar\dsh\node_modules\@deepseek-ai\
 & "C:\...\DeepSeek Harness.exe" scripts\preview-request.cjs  # 预览渲染后的系统提示词与工具
 & "C:\...\DeepSeek Harness.exe" scripts\cordis-shield-check.mjs  # 用真实 Cordis 验证隔离作用域里的垫片
 node scripts\shield-smoke.mjs                            # 垫片单元测试（纯 Node）
+node scripts\search-test.mjs                             # tools search 相关性排序测试（可加 --show 看排名）
 ```
 
 | 文件 | 作用 |
@@ -174,7 +181,7 @@ node scripts\shield-smoke.mjs                            # 垫片单元测试（
 | `docs/DETAIL.md` | 行为、配置与取舍的详细说明 |
 | `locale/` | 插件管理器的标题、描述、详情页 |
 | `icon.svg` | 圆相（Ensō）图标 |
-| `scripts/` | 冒烟测试、请求预览与垫片测试（不随 npm 包发布，但在仓库里） |
+| `scripts/` | 冒烟测试、请求预览、垫片测试与搜索相关性测试（不随 npm 包发布，但在仓库里） |
 | `LICENSE` | AGPL-3.0-or-later |
 
 ## 许可证
