@@ -2,13 +2,14 @@
 
 **Zen模式** —— 给 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）的一个 agent 预设：**跨回合不携带上下文，也不继承已装载的工具**。每一回合的模型请求只由一小段系统提示 + 本回合的消息组成；之前所有回合都被移出模型可见的 surface，但完整保留在只增不减的会话日志里。1.5.0 起，每回合都从常驻工具重新开始，需要什么就再 `load` 什么。
 
-包名与插件标识：**`dsh-zenith-mode`**；模式选择器显示：**Zen模式**。1.4.0 起由 `dsh-zen-preset` 更名；预设内部 id 仍为 `zen`，已有会话与旧日志无需迁移。1.6.0 起记忆文件按 DSH 会话隔离，1.6.1 起目录键去掉 `session-` 前缀并自动迁移 1.6.0 的前缀目录；旧版工作区共享记忆的处置见[记忆](#记忆)。
+包名与插件标识：**`dsh-zenith-mode`**；模式选择器显示：**Zen模式**。1.4.0 起由 `dsh-zen-preset` 更名；预设内部 id 仍为 `zen`，已有会话与旧日志无需迁移。1.6.0 起记忆文件按 DSH 会话隔离，1.6.1 起目录键去掉 `session-` 前缀并自动迁移 1.6.0 的前缀目录，1.6.2 起修复 system head 写入时机导致的会话日志损坏；旧版工作区共享记忆的处置见[记忆](#记忆)。
 
 名字里的 *zen* 不是冥想计时器，而是「空」：极小的上下文底座、极简的默认工具面、按需装载其余能力。
 
 - 常驻上下文只有 **一段短 persona + 两个起手工具**：持久 `bash` 和 `tools`。Windows 的 `bash` 由随包 Git Bash 驱动；1.3.0 起 `pwsh` 不再是常驻工具，也不再挂载它的终端后端。1.3.3 起 persona 第三行为 `bash持久终端；tools查找工具。`。
 - 1.3.1 起，Zen模式不再把 DSH 的**空 `runtime-context` 清空提醒**（`Current runtime context: none…`）和 **`user-approval` 策略变更通知**送入模型。它们是 user-role 注入，不是系统提示词；非空 runtime 快照（例如 Timeline 维护检查点）仍保留。详见[系统注入与角色说明](docs/context-injections.md)。
-- **1.3.2 修复旧会话的“幽灵提示词”**：DSH 更新 persona 时追加新的 `system/message`，旧 head 仍留在 surface；OpenAI 兼容适配器会把两者一起发送。实测旧 Work3 会话在 1.3.0 下仍收到 `pwsh使用命令`，推理中多次引用旧规则。1.3.2 在每回合把 system head 规范化为**当前唯一 persona**，并折叠后来追加的更新；非空历史日志仍保留。详见[旧会话提示词未更新报告](docs/stale-system-prompt.md)。
+- **1.6.2 修复历史加载失败**：1.3.2–1.6.1 在 `agent/pre-step` 就追加规范化后的 `system/message`，但 DSH 此时尚未写入 `step/start`。运行时能接受，重新加载时却会被格式校验拒绝（`system/message does not match an open turn and step`）。1.6.2 保留 pre-step 的历史折叠，把 canonical system head 的写入移到 `step/start` 之后、DSH 提交 `systemUpdates()` 之前的 `agent/request` 阶段。已损坏日志的修复见[会话日志修复](docs/system-head-lifecycle.md)。
+- **1.3.2 修复旧会话的“幽灵提示词”**：DSH 更新 persona 时追加新的 `system/message`，旧 head 仍留在 surface；OpenAI 兼容适配器会把两者一起发送。实测旧 Work3 会话在 1.3.0 下仍收到 `pwsh使用命令`，推理中多次引用旧规则。从 1.3.2 起，Zen模式每回合把 system head 规范化为**当前唯一 persona**，并折叠后来追加的更新；非空历史日志仍保留。1.6.2 修正了这项规范化的写入时机。详见[旧会话提示词未更新报告](docs/stale-system-prompt.md)。
 - Windows 的 `bash` 是**真正的 GNU Bash**：插件自带官方 PortableGit，首次使用时复制到用户缓存，经 DSH 官方持久 Bash 工具运行；目录、导出变量、函数和后台作业跨调用保留。只需要一次 Windows/PowerShell 操作时，可从 Bash 调用 `powershell.exe -NoProfile -NonInteractive -Command …` 或已安装的 `pwsh.exe`；它不是常驻工具，状态不跨调用保留。职责与边界见 [Bash-only 1.3 报告](docs/bash-only.md)。
 - 其余 40+ 个工具默认**不可见**，由 `tools` 按需 `search` / `load` / `unload`；已装载的工具**只在当前回合有效**，下一回合自动收起，需要时重新 `load`
 - 每个 DSH 会话都有独立的工作区记忆文件 `.zen/sessions/<session-uuid>/memory.md`，自动创建，是跨回合唯一的记忆载体（工具装载状态不会写进记忆）
@@ -17,7 +18,7 @@
 
 ## 安装
 
-要求：DSH **0.3.0-rc.4**；Windows 为 x64（随包 Git Bash），Linux/macOS 使用系统 Bash。npm 包名为 **`dsh-zenith-mode`**，当前版本 **1.6.1**。
+要求：DSH **0.3.0-rc.4**；Windows 为 x64（随包 Git Bash），Linux/macOS 使用系统 Bash。npm 包名为 **`dsh-zenith-mode`**，当前版本 **1.6.2**。
 
 ### 通过 DSH CLI（npm）
 
@@ -88,6 +89,7 @@ bash持久终端；tools查找工具。
 | **可装载工具** | 文件读写、文件搜索、web、todo、jobs、提问，以及五个会话历史工具（见下） |
 | **记忆文件** | `.zen/sessions/<session-uuid>/memory.md`：按 DSH 会话隔离；会话建立（或恢复）时自动创建，首次写入内容为 `暂无记忆`，从不覆盖已有内容 |
 | **历史折叠** | 每回合 `agent/pre-step` 的 `step === 1` 时，用一条空 `user/message` 的 `replace` 操作把上一回合起的消息移出 surface，并记一条 `compaction/prune`（含被遮蔽的 seq 列表与 token 数） |
+| **system head 规范化** | 每回合 `step === 1`：pre-step 只做折叠并保存该 step 的 `modelSelection`；`step/start` 之后在 `agent/request` 用当前唯一 persona 的干净 `system/message` 替换受保护 head。DSH 自己的 `systemUpdates()` 随后看到无差异；新会话的首个 head 仍由 DSH 写入 |
 
 ## 工具按需装载
 
@@ -169,7 +171,7 @@ From this point onward… replaces all earlier…
 
 工具 schema 已是新的 `bash, tools`，模型却仍可能按旧系统指令尝试 PowerShell cmdlet。真实日志中 Work3 在 1.3.0 后两次直接引用 `pwsh使用命令`；Work4 恰好按新句执行，说明这是模型面对冲突提示的随机结果，不是工具没更新。
 
-1.3.2 在 `agent/pre-step` 调用当前 `systemPrompt.assemble()`，把实际渲染后的 persona 写成一个干净、带 `reset:true, complete:true` 的 `system/message`，替换受保护的 node 0，并折叠后来追加的 system 更新。准入状态同步重置，所以 `systemUpdates()` 不会在同一回合再次追加旧式替换通知。该操作幂等：后续回合 head 已是当前唯一文本时不再写日志。
+从 1.3.2 起，Zen模式用当前 `systemPrompt.assemble()` 实际渲染出的 persona 替换旧 head，并折叠后来追加的 system 更新。**1.3.2–1.6.1 把这个替换放在 `agent/pre-step`，写出的 `system/message` 在 `step/start` 之前，这是非法的持久生命周期，会让重启加载失败。** 1.6.2 保留 pre-step 的折叠，但在 `step/start` 之后、DSH 自己提交 `systemUpdates()` 之前的 `agent/request` 阶段才追加替换事件。新消息带 `reset:true, complete:true`，只替换受保护的 node 0；准入投影同步更新，所以 `systemUpdates()` 不再追加旧式替换通知。新会话的首个 head 仍由 DSH 自己写入。该操作幂等：后续回合 head 已是当前唯一文本时不再写日志。完整根因、日志修复方式与验证见[system head 生命周期与会话日志修复](docs/system-head-lifecycle.md)。
 
 ## 系统注入与角色（1.3.1）
 
@@ -201,6 +203,12 @@ Windows 的 `bash` 是**真正的 GNU Bash**，由 DSH 自带的持久 Bash 工�
 - **许可**：Git for Windows 及各组件保留自己的 GPL/LGPL 等许可，不因插件是 AGPL 而改变；详见 [PROVENANCE.md](vendor/portablegit/PROVENANCE.md)。1.1 的 ps-bash 代码与报告保留在 [docs/ps-bash.md](docs/ps-bash.md)，默认已关闭。
 
 ## 实测
+
+### 1.6.2：修复 system head 写入时机与会话日志损坏
+
+- `scripts/system-head-lifecycle-test.cjs`：在真实 DSH `SessionStore`/`Session`、`SystemPrompt`、投影与 JSONL-zstd persistence 中验证：pre-step 只折叠、不写 `system/message`；`step/start` 后的 `agent/request` 才替换旧 `pwsh` head；DSH 自己的 `systemUpdates(false)` 不再追加替换通知；下一回合不重写；新会话首个 head 仍由 DSH 写入；销毁服务图后用全新的真实 DSH 服务图重开两份持久化日志全部通过。
+- `scripts/smoke.cjs`、`scripts/memory-session-test.mjs`、`scripts/turn-tools-test.mjs` 及相关语法/打包检查通过。
+- 只读扫描本机 142 份 v4 zstd 会话日志，发现 4 份同因损坏（Work3 一份与另一工作区的三份 Zen 会话）；全部逐文件只读备份、核对哈希后以相邻 `step/start` 与 `system/message` 换位修复，未删除任何事件。替换后四份均由真实 DSH 从实际 sessions 根重新打开，随后全量重扫 142/142 通过。修复工具为 `scripts/repair-system-head-log.cjs`，默认 dry-run，`--apply` 必须指定备份目录。详见[system head 生命周期与会话日志修复](docs/system-head-lifecycle.md)。
 
 ### 1.6.1：目录键去掉 session- 前缀
 
@@ -281,7 +289,9 @@ Windows 的 ConPTY 在新建 pwsh 会话时偶尔会吞掉写入的第一个字�
 ```powershell
 # 用 DSH 自带的 Electron 运行（脚本会从安装目录 require 模块）
 $env:DSH_INSTALL_DIR = "C:\...\resources\app.asar\dsh\node_modules\@deepseek-ai\dsh"
-& "C:\...\DeepSeek Harness.exe" scripts\smoke.cjs        # 最小冒烟与 lean bash schema 断言
+& "C:\...\DeepSeek Harness.exe" scripts\smoke.cjs        # 最小冒烟、pre-step/request 分工与 lean bash schema 断言
+& "C:\...\DeepSeek Harness.exe" scripts\system-head-lifecycle-test.cjs # 真实 DSH Session/persistence 的 system head 生命周期与重载回归
+& "C:\...\DeepSeek Harness.exe" scripts\repair-system-head-log.cjs <log> # 只读检查旧版损坏日志；--apply --backup-dir <dir> 才写入
 & "C:\...\DeepSeek Harness.exe" scripts\preview-request.cjs  # 预览渲染后的系统提示词与工具
 & "C:\...\DeepSeek Harness.exe" scripts\turn-tools-test.mjs # 每回合工具重置与 ToolStep.capture 回归
 & "C:\...\DeepSeek Harness.exe" scripts\memory-session-test.mjs # 每会话记忆隔离、旧共享文件保留与路径安全
@@ -305,7 +315,8 @@ node scripts\psbash-test.mjs                             # 1.1 ps-bash 后备回
 | `docs/DETAIL.md` | 行为、配置与取舍的详细说明 |
 | `locale/` | 插件管理器的标题、描述、详情页 |
 | `icon.svg` | 圆相（Ensō）图标 |
-| `scripts/` | 冒烟、请求预览、每回合工具生命周期、每会话记忆隔离、垫片、搜索相关性及 PortableGit 回归测试（不随 npm 包发布，但在仓库里） |
+| `docs/system-head-lifecycle.md` | 1.6.2 system head 写入时机根因、真实 DSH 回归、旧日志修复算法与本地事故验证 |
+| `scripts/` | 冒烟、请求预览、每回合工具生命周期、system head 生命周期、每会话记忆隔离、垫片、搜索相关性及 PortableGit 测试；其中仅 `repair-system-head-log.cjs` 随 npm 包发布用于修复旧日志，其余测试脚本只在仓库里 |
 | `LICENSE` | AGPL-3.0-or-later；随包 Git for Windows 及其他组件保留各自许可，见 `vendor/portablegit/PROVENANCE.md` |
 
 ## 许可证

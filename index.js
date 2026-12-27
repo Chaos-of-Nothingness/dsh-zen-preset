@@ -1308,6 +1308,15 @@ export async function apply(ctx, config) {
   // let Zen's collapse shadow any later system updates. The admission state is
   // updated too, so the loop's own systemUpdates() sees no delta afterwards.
 
+  // The canonical head is committed from `agent/request`, not `agent/pre-step`:
+  // a `system/message` is a step-owned event in the stored format, and DSH only
+  // appends `step/start` after pre-step returns. The request waterfall runs
+  // after `step/start` and before the loop commits `assembly.systemUpdates()`,
+  // so this is the one retained hook where the head can be replaced legally.
+  // Capture the step's model selection in pre-step because the request payload
+  // does not repeat it.
+  const pendingNormalizations = new WeakMap()
+
   const normalizeSystemHead = async (agent, turn, step, modelSelection, signal) => {
     const session = agent?.session
     if (session?.surface === undefined || typeof session.eventAt !== 'function') return false
@@ -1483,13 +1492,10 @@ export async function apply(ctx, config) {
           ctx.logger?.warn?.('zenith-mode: could not collapse history: %s', String(error))
         }
       }
-      // Run after collapse so later system updates are already off the surface.
-      // This rewrites the protected head when a resumed session still carries
-      // an older persona, and is a no-op once the head is already canonical.
-      try {
-        await normalizeSystemHead(agent, turn, step, modelSelection, signal)
-      } catch (error) {
-        ctx.logger?.warn?.('zenith-mode: could not normalize the system prompt head: %s', String(error))
+      // Remember this step's captured selection for the request hook below.
+      // A rewrite is still a no-op once the head is already canonical.
+      if (agent !== null && typeof agent === 'object') {
+        pendingNormalizations.set(agent, { turn, step, modelSelection })
       }
     }
 
@@ -1504,6 +1510,22 @@ export async function apply(ctx, config) {
     if (decision?.kind !== 'enter' || !Array.isArray(decision.messages)) return decision
     const messages = decision.messages.filter((message) => !isSuppressedNotice(message))
     return messages.length === decision.messages.length ? decision : { ...decision, messages }
+  })
+
+  // `agent/request` is retained for existing listeners. Its documented ordering
+  // (after `step/start`, before systemUpdates/user-message admission) is the
+  // contract this write needs. Keep the pre-step collapse above where it is:
+  // compaction/prune is not step-owned, but system/message is.
+  ctx.on('agent/request', async ({ agent, turn, step, signal }, next) => {
+    const pending = pendingNormalizations.get(agent)
+    if (pending !== undefined && pending.turn === turn && pending.step === step) {
+      try {
+        await normalizeSystemHead(agent, turn, step, pending.modelSelection, signal)
+      } catch (error) {
+        ctx.logger?.warn?.('zenith-mode: could not normalize the system prompt head: %s', String(error))
+      }
+    }
+    return next()
   })
 
   // Awaited so the tool exists before the first turn rather than appearing later.

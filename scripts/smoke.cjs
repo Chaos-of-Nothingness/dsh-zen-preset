@@ -149,6 +149,7 @@ async function main() {
   if (registered.includes('bash')) throw new Error('the dormant ps-bash fallback registered a duplicate bash tool')
   if (!variables.includes('zen_memory_path')) throw new Error('the memory variable was not registered')
   if (!listeners.has('agent/pre-step')) throw new Error('the collapse listener was not registered')
+  if (!listeners.has('agent/request')) throw new Error('the step-safe system-head listener was not registered')
 
   // 1.3.1: DSH's runtime-context snapshot and approval-policy switch notice are
   // user-role injections, not system-prompt sections. Zen drops the empty
@@ -190,10 +191,12 @@ async function main() {
   if (runtimeContext.project !== originalProject) throw new Error('runtime-context projection was not restored when the plugin unloaded')
   console.log('system notices: empty runtime-context reminder and user-approval notice dropped; real user and nonempty snapshot kept')
 
-  // 1.3.2: an old resumed session has its old persona in the protected system
+  // 1.6.2: an old resumed session has its old persona in the protected system
   // head; DSH appends the new prompt as another system message. Both would be
-  // sent by the OpenAI-compatible adapter. The first turn must rewrite the head
-  // to a clean snapshot of the current assembly, and later turns must be no-ops.
+  // sent by the OpenAI-compatible adapter. DSH only opens the step after
+  // pre-step returns, so pre-step may collapse history but must not write a
+  // system/message. The canonical head is replaced from agent/request instead,
+  // then later turns are no-ops.
   const promptEvents = new Map()
   const promptNodes = []
   let promptSeq = 1
@@ -243,9 +246,23 @@ async function main() {
   promptNodes.push(1, 2, 3)
   promptSeq = 3
   const promptAgent = { session: promptSession, runtimeContext: { project: () => undefined } }
+  const request = listeners.get('agent/request')
   const rewritten = await preStep({ agent: promptAgent, turn: 1, step: 1 }, async () => ({ kind: 'enter', messages: [actualUser] }))
+  if (rewritten.kind !== 'enter') throw new Error(`pre-step unexpectedly returned ${rewritten.kind}`)
+  if (promptNodes[0] !== 1) throw new Error('pre-step rewrote the system head before DSH opened the step')
+  if ([...promptEvents.values()].some((event) => event.type === 'system/message' && event.seq > 2)) {
+    throw new Error('pre-step appended a step-owned system/message')
+  }
+  if (!promptNodes.includes(promptSeq)) throw new Error('pre-step did not keep the collapse replacement on the surface')
+  const beforeRequest = promptSeq
+  const wrongStep = await request({ agent: promptAgent, turn: 1, step: 2, signal: new AbortController().signal }, async () => ({ sentinel: 'wrong-step' }))
+  if (wrongStep.sentinel !== 'wrong-step' || promptSeq !== beforeRequest || promptNodes[0] !== 1) {
+    throw new Error('agent/request rewrote a step that did not come from this turn\'s pre-step')
+  }
+  const config = await request({ agent: promptAgent, turn: 1, step: 1, signal: new AbortController().signal }, async () => ({ sentinel: 'pass-through' }))
+  if (config.sentinel !== 'pass-through') throw new Error('agent/request did not return the downstream config')
   const surfaceSystemNodes = promptNodes.filter((seq) => promptEvents.get(seq)?.type === 'system/message')
-  if (rewritten.kind !== 'enter' || promptNodes[0] === 1 || surfaceSystemNodes.length !== 1) throw new Error('old system head was not rewritten or the appended update was not collapsed')
+  if (promptNodes[0] === 1 || surfaceSystemNodes.length !== 1) throw new Error('old system head was not rewritten at request admission or the appended update was not collapsed')
   const cleanHead = promptEvents.get(promptNodes[0])
   if (cleanHead.type !== 'system/message') throw new Error('rewritten head is not a system/message')
   if (cleanHead.data.message.content.length !== 1 || cleanHead.data.message.content[0].text !== expectedPrompt) {
@@ -260,8 +277,9 @@ async function main() {
   }
   const stableSeq = promptSeq
   await preStep({ agent: promptAgent, turn: 2, step: 1 }, async () => ({ kind: 'enter', messages: [actualUser] }))
+  await request({ agent: promptAgent, turn: 2, step: 1, signal: new AbortController().signal }, async () => ({ sentinel: 'second-turn' }))
   if (promptSeq !== stableSeq) throw new Error('canonical system head was rewritten again on the next turn')
-  console.log('system head: stale pwsh persona replaced by clean current bash persona; next turn is a no-op')
+  console.log('system head: pre-step only collapses; agent/request replaces stale pwsh persona with clean bash persona inside the open step; next turn is a no-op')
 
   if (process.platform === 'win32') {
     let backend

@@ -2,6 +2,8 @@
 
 适用：DSH `0.3.0-rc.4`，路由 `openkodo / deepseek-v4.1-flash-1214`（`@deepseek-ai/dsh-llm-pi-ai`，`openai-completions`）。
 
+> **1.6.2 更正（2026-12-28）**：本文记录 1.3.2 修复“幽灵提示词”的原始过程。其中把 `normalizeSystemHead()` 放在 `agent/pre-step` 是**生命周期错误**：`system/message` 在持久格式中属于 step，DSH 却要等 pre-step 返回后才写 `step/start`。运行时 `Session.append` 不校验这项关系，因此当时能写入；重启恢复时严格校验会报 `system/message does not match an open turn and step`。1.6.2 保留 pre-step 的 collapse，把 canonical head 的写入移到 `step/start` 之后、`systemUpdates()` 之前的 `agent/request`。下文“1.3.2 的实现”保留历史记录，写入位置以 [system-head-lifecycle.md](system-head-lifecycle.md) 为准。
+
 ## 结论与更正
 
 你的观察是对的：**先前创建的会话没有真正只收到新提示词。** 1.3.0/1.3.1 的 `request/header.tools` 确实只剩 `bash, tools`，但模型的 system 槽仍同时包含旧 `pwsh` persona 与新 `bash` persona。之前只看请求头和新增 `system/message`，错误地推断旧会话已经只收到新 persona；这个结论作废。
@@ -46,7 +48,7 @@
 1. 通过当前 `systemPrompt.assemble({ agent, session, scope: agent, signal, modelSelection })` 取得本次真实组装的最终 sections；要求恰好一个非退休且 `complete: true` 的 section，并调用 DSH 自己的 `renderPrompt()` 解析变量与拼接。
 2. 比较当前 surface node 0 的 system 消息：必须同时满足只有一份文本、文本等于当前渲染值、来源是 `system-prompt`、`reset:true, complete:true`、唯一 active section 且 `contentIndex:0`。若 node 0 仍是旧 persona、包含替换通知，或 surface 里还有额外的 system 节点，则执行修复。
 3. 用 `createMessage()` 构造干净 system 消息：内容只有当前 persona；来源 `sections` 只有同名/同 order/active/contentIndex0；`reset:true, complete:true`。
-4. 以 `surfaceOp: { op: 'replace', startSeq: headSeq, endSeq: headSeq }` 和 `sourceEventSeqs:[headSeq]` 追加新的 `system/message`，满足 DSH “node 0 只能由一条 system/message 原地替换”的保护规则。
+4. 以 `surfaceOp: { op: 'replace', startSeq: headSeq, endSeq: headSeq }` 和 `sourceEventSeqs:[headSeq]` 追加新的 `system/message`，满足 DSH “node 0 只能由一条 system/message 原地替换”的保护规则。**（1.6.2 更正：此 append 必须在 `step/start` 之后执行；1.3.2–1.6.1 把它放在 pre-step 是导致日志损坏的缺陷。）**
 5. 该事件同时更新 system admission 投影。随后 `agent.step()` 的 `systemUpdates()` 读取到已提交状态与当前 assembly 完全一致，不再追加带替换通知的新消息。
 6. 旧的后续 system 更新（以及旧对话）已被 Zen collapse 移出 surface，只留追加日志。下一回合 head 已是 canonical，`normalizeSystemHead()` 不再写入任何事件，也不会每回合重复生成。
 
