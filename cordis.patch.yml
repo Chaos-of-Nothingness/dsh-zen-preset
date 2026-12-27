@@ -1,10 +1,9 @@
-# Zen bundle ("禅模式").
+# Zenith bundle (dsh-zenith-mode, display name "Zen模式").
 #
 # One insert: a new agent preset `zen` that the New Session picker lists.
 #
-# The preset's display name is 禅模式, not 极简模式: the shipped `minimal` preset
-# already occupies 极简模式, and two modes with one name are indistinguishable in
-# the picker.
+# The preset's display name is Zen模式. The internal id stays `zen` so existing
+# sessions and their `.zen` state continue to resolve after the rename.
 #
 # The plugin row lives INSIDE the preset, not at host level. That matters twice
 # over: its `agent/pre-step` listener then only sees agents of this preset, so
@@ -13,17 +12,20 @@
 #
 # The preset restates every row a session in this mode needs, because the Web
 # app disables the host-plane tool rows and hands that choice to each preset.
-# It carries one persistent shell and nothing else visible; every other tool is
-# mounted here but starts masked, and the model unmasks what it needs through
-# `tools`.
+# It carries the shell the model needs to work and nothing else visible;
+# every other tool is mounted here but starts masked, and the model unmasks
+# what it needs through `tools`. That mask is scoped to one turn: the next turn
+# starts again with only the persistent shell and `tools`. On Windows the only
+# default shell is the persistent Git Bash from the plugin's bundled PortableGit
+# runtime. The dormant ps-bash fallback stays off.
 
 - insert:
     - id: preset-zen
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: zen
-        name: 禅模式
-        description: 跨回合不携带上下文，只有终端和一个 tools 工具按需装载其它能力。
+        name: Zen模式
+        description: 跨回合不携带上下文，每回合只保留终端和一个 tools 工具，其它能力按需重新装载。
         order: 6
         plugins:
           # complete: true makes this the ONLY system section, so nothing else
@@ -34,7 +36,7 @@
               prefix: |
                 我处于极简模式，需要尽可能高效的利用token。
                 我没有上下文，只能自维护记忆 {{zen_memory_path}}。
-                pwsh使用命令，tools查找工具。
+                bash持久终端；tools查找工具。
               complete: true
               includeRuntimeContext: false
 
@@ -48,7 +50,11 @@
             config:
               required: false
 
-          # The only tool the model starts with, besides `tools`.
+          # The only command tool the model starts with. There is no pwsh
+          # tool or pwsh terminal backend in this preset. On every platform
+          # the plugin registers DSH's official persistent Bash tool through
+          # leanBashTool, which removes only the command parameter's prose
+          # and keeps the minimal structural schema required by the provider.
           - id: persistent-shell
             name: cordis:group
             group: true
@@ -57,48 +63,38 @@
             config:
               - id: pty
                 name: '@deepseek-ai/dsh-terminal'
-              - id: shell-pwsh
-                name: '@deepseek-ai/dsh-tool-pwsh-persistent'
-                disabled: !!js process.platform !== 'win32'
-                config:
-                  timeoutMs: 300000
-                  # As short as the package allows: the parameter is named
-                  # `command` and the persona says what pwsh is for, so a
-                  # description here costs more tokens than it saves in mistakes.
-                  # It cannot be `''` — `apply` rejects a blank one, and a
-                  # rejected row makes the whole preset `broken`, which hides
-                  # the mode from the picker with no message anywhere. One
-                  # character is the cheapest value the check accepts.
-                  description: '.'
               - id: shell-bash
-                name: '@deepseek-ai/dsh-tool-bash-persistent'
+                name: 'dsh-zenith-mode'
                 disabled: !!js process.platform === 'win32'
                 config:
+                  leanBashTool: true
+                  backendType: shell
                   timeoutMs: 300000
-                  # Same rule as the pwsh row above: non-empty, as short as possible.
+                  maxOutputChars: 16000
                   description: '.'
-              - id: terminal-pwsh
-                name: '@deepseek-ai/dsh-terminal-bash'
+              # Windows: prepare the plugin's bundled PortableGit cache and
+              # register DSH's persistent Bash backend with the computed path.
+              # This companion must stay inside the isolated group so it sees
+              # the same `terminals` service as the tool row below.
+              - id: git-bash-runtime
+                name: 'dsh-zenith-mode'
                 disabled: !!js process.platform !== 'win32'
                 config:
-                  shellDialect: pwsh
+                  gitBashRuntime: true
+              - id: shell-gitbash
+                name: 'dsh-zenith-mode'
+                disabled: !!js process.platform !== 'win32'
+                config:
+                  leanBashTool: true
+                  backendType: zen-git-bash
                   timeoutMs: 300000
+                  maxOutputChars: 16000
+                  description: '.'
               - id: terminal-bash
                 name: '@deepseek-ai/dsh-terminal-bash'
                 disabled: !!js process.platform === 'win32'
                 config:
                   timeoutMs: 300000
-              # Windows ConPTY can drop the first character written into a fresh
-              # pwsh session; when that hits the persistent tool's wrapper the
-              # model sees `rite-Output` (CommandNotFound) instead of output.
-              # This companion row lives INSIDE the isolated terminals scope —
-              # the only place that sees the same terminals service the pwsh
-              # tool writes through — and pads pwsh wrapper sends with one
-              # harmless leading space. See installTerminalShield() in index.js.
-              - id: shell-shield
-                name: 'dsh-zen-preset'
-                config:
-                  terminalShield: true
 
           # Everything below is mounted but masked until the model loads it.
           - id: tool-fs
@@ -133,8 +129,8 @@
           # The mode itself: memory variable, the `tools` tool, and the per-turn
           # history collapse. Last in the list so every tool above exists by the
           # time it reads the pool.
-          - id: zen-mode
-            name: 'dsh-zen-preset'
+          - id: zenith-mode
+            name: 'dsh-zenith-mode'
             config:
               # Memory file, relative to the session working directory. The
               # persona names its absolute path; the model reads it with the
@@ -144,5 +140,13 @@
               # the first step of every turn. False keeps ordinary history while
               # leaving the `tools` tool and the memory pointer in place.
               truncate: true
+              # Windows `bash` is the persistent Git Bash above, backed by the
+              # bundled PortableGit runtime. The experimental ps-bash adapter
+              # stays dormant here as an explicit fallback, never alongside it
+              # because both would register the same `bash` tool name.
+              psBash:
+                enabled: false
+                timeoutMs: 300000
+                maxOutputChars: 16000
               # Never masked and never listed by `search`.
               pinned: []

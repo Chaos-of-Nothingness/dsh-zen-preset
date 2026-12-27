@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "禅模式",
-    "description": "额外的 agent 预设：跨回合不携带任何上下文。每一回合只由 system 提示与本回合消息组成，一小段 persona 指明工作区里的记忆文件，再用一个 tools 工具按需搜索、装载、卸载其余工具。",
+    "title": "Zen模式",
+    "description": "Zen模式（dsh-zenith-mode）：额外的 agent 预设，跨回合不携带任何上下文。每回合只由 system 提示与本回合消息组成，一小段 persona 指明工作区里的记忆文件，用 tools 按需搜索、装载、卸载其余工具；已装载的工具只在当前回合有效，下一回合重新装载。Windows 上默认只提供随插件分发的持久 Git Bash。",
     "detail": "docs/DETAIL.md"
   }
 }

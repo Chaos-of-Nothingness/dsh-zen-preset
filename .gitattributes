@@ -1,0 +1,4 @@
+# Vendored Git for Windows is shipped byte-for-byte. Disable Git's text
+# normalization so a Windows checkout with core.autocrlf=true cannot change
+# scripts, configuration, certificates, or binaries in the runtime.
+vendor/** -text

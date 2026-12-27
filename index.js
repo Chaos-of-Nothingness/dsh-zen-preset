@@ -1,5 +1,5 @@
 /**
- * dsh-zen-preset — the 禅模式 (Zen mode) agent preset for DeepSeek Harness.
+ * dsh-zenith-mode — the Zenith mode (Zen模式) agent preset for DeepSeek Harness.
  * An agent preset that carries no cross-turn context.
  *
  * Copyright (C) 2026 Chaos-of-Nothingness
@@ -19,9 +19,13 @@
  *     `unload`) over every tool this preset mounts. Everything except the
  *     terminal and `tools` itself starts masked by a root registry that only
  *     admits `pinned` plus the loaded names; `load` lifts the mask for the
- *     named tools on the calling agent only. A `restrict()` layer cannot do
- *     this job because a tool registered into the agent's own scope is exempt
- *     from restrictions; see the `remask` note below.
+ *     named tools on the calling agent for the rest of that turn only. The
+ *     loaded set is cleared at every turn boundary, before DSH captures the
+ *     turn's first tool list, so each turn must `load` what it needs again.
+ *     Within a turn `load` / `unload` still take effect from the next step.
+ *     A `restrict()` layer cannot do this job because a tool registered into
+ *     the agent's own scope is exempt from restrictions; see the `remask` note
+ *     below.
  *
  * The memory file is not read into the prompt: `persona` runs with
  * `complete: true`, so exactly one system section survives, and it names the
@@ -35,8 +39,10 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { PsBashPool } from './ps-bash.js'
+import { ensurePortableGit } from './portable-git.js'
 
-export const name = 'zen-mode'
+export const name = 'zenith-mode'
 
 /**
  * Resolve a dsh package to an importable specifier.
@@ -73,6 +79,8 @@ const moduleSpecifier = (name) => {
 
 let llmModule
 const llm = () => (llmModule ??= import(moduleSpecifier('@deepseek-ai/dsh-llm')))
+let promptModule
+const promptApi = () => (promptModule ??= import(moduleSpecifier('@deepseek-ai/dsh-system-prompt')))
 
 /**
  * No `inject`: a preset row that declares a service nothing provides sits
@@ -90,13 +98,16 @@ const EMPTY_MEMORY_NOTE = '暂无记忆'
 const SEARCH_LIMIT = 10
 /** How many tools an empty-query browse-all lists before saying how many were left out. */
 const LIST_LIMIT = 80
+/** ps-bash worker defaults; overridable from the zenith-mode row's `psBash` config. */
+const PSBASH_TIMEOUT_MS = 300_000
+const PSBASH_MAX_OUTPUT_CHARS = 16_000
 
 /**
  * Tools this mode always leaves visible: itself, and the shell that is the
  * whole point of the mode. A `pinned` config entry adds to this list; it never
  * replaces it, because masking the shell would leave the model with nothing.
  */
-const ALWAYS_VISIBLE = new Set(['tools', 'pwsh', 'bash'])
+const ALWAYS_VISIBLE = new Set(['tools', 'bash'])
 
 /** First description line, whitespace collapsed, capped. */
 function summarize(description, limit = 88) {
@@ -366,10 +377,15 @@ export function rankTools(entries, query) {
 // row in the same scope sees the same TerminalSessionService instance the
 // pwsh tool writes through.
 
+/** Backend type registered inside the isolated persistent-shell group on Windows. */
+const GIT_BASH_BACKEND_TYPE = 'zen-git-bash'
+/** Wall-clock limit shared by the bundled Bash backend and its model-facing tool. */
+const GIT_BASH_TIMEOUT_MS = 300_000
+
 /** Config flag of the companion row mounted inside the persistent-shell group. */
 const TERMINAL_SHIELD_FLAG = 'terminalShield'
 /** Marks the wrapped service/session; shared across module instances via Symbol.for. */
-const TERMINAL_SHIELD = Symbol.for('dsh-zen-preset/terminal-shield')
+const TERMINAL_SHIELD = Symbol.for('dsh-zenith-mode/terminal-shield')
 /** Cordis' handle on the raw service behind its traceable proxy. */
 const CORDIS_ORIGINAL = Symbol.for('cordis.original')
 /** First statement of the wrapper `@deepseek-ai/dsh-tool-pwsh-persistent` builds per command. */
@@ -453,21 +469,208 @@ export function installTerminalShield(scope) {
       } catch {
         /* the service is being torn down with its scope anyway */
       }
-    }, 'zen-mode: terminal shield cleanup')
+    }, 'zenith-mode: terminal shield cleanup')
   } catch {
     /* cleanup is best effort */
   }
   return true
 }
 
+/**
+ * Build the model-facing `bash` tool backed by a pool of ps-bash workers.
+ *
+ * The schema is deliberately as small as `pwsh`'s: the name says Bash, the
+ * persona says which interpreter to choose, and there is only one argument.
+ * `pool.run` resolves with the formatted tool text for both zero and non-zero
+ * Bash exits; only timeout/abort/worker faults throw.
+ */
+export function createPsBashTool(pool, { workingDirectory, logger } = {}) {
+  return {
+    name: 'bash',
+    description: '.',
+    parameters: {
+      type: 'object',
+      properties: { command: { type: 'string' } },
+      required: ['command'],
+    },
+    output: {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: String(value) }],
+    },
+    isConcurrencySafe: () => false,
+    presentCall: (args) => ({ card: 'terminal', title: String(args?.command ?? '') }),
+    async execute(args, exec) {
+      const command = args?.command
+      if (typeof command !== 'string' || command.trim().length === 0) {
+        throw new Error('bash: command must be a non-empty string')
+      }
+      const owner = exec?.agent
+      if (owner === undefined) throw new Error('bash: this call has no owning agent')
+      if (exec?.signal?.aborted) return ''
+      let cwd
+      try {
+        if (typeof workingDirectory?.ensure === 'function') cwd = await workingDirectory.ensure(owner, exec.signal)
+        else if (typeof workingDirectory?.get === 'function') cwd = workingDirectory.get(owner.session)
+      } catch (error) {
+        if (exec?.signal?.aborted) throw error
+        logger?.warn?.('zenith-mode: could not resolve the bash working directory: %s', String(error))
+        throw error
+      }
+      if (exec?.signal?.aborted) return ''
+      const result = await pool.run(owner, command, {
+        cwd: typeof cwd === 'string' && cwd.length > 0 ? cwd : undefined,
+        signal: exec?.signal,
+      })
+      return result.text
+    },
+  }
+}
+
+/**
+ * Remove the installed persistent-Bash tool's prose from its single command
+ * parameter. The structural schema stays: DSH projects `parameters` into the
+ * provider's `input_schema`, the provider requires a schema object, and the
+ * model still needs the argument name `command`. Only the description is
+ * redundant with the tool's purpose and the persona.
+ *
+ * Runs on the fresh defineTool() result inside tools.register(), before the
+ * registry stores or projects it. The original closure still validates the
+ * same structural schema; a description is annotation only.
+ * @param {object} tool - a tool definition being registered.
+ * @returns {object} the same definition, with its Bash command description removed.
+ */
+export function minimizeBashToolSchema(tool) {
+  if (tool?.name !== 'bash') return tool
+  const command = tool.parameters?.properties?.command
+  if (command !== null && typeof command === 'object' && Object.hasOwn(command, 'description')) {
+    const { description: _omit, ...minimal } = command
+    tool.parameters = {
+      ...tool.parameters,
+      properties: { ...tool.parameters.properties, command: minimal },
+    }
+  }
+  return tool
+}
+
+/**
+ * Register DSH's official persistent Bash tool through a one-shot register()
+ * interceptor so its model-facing parameter schema has no prose. Every
+ * behavior (owner queues, deadlines, reset, output projection) remains in the
+ * installed package. The interceptor is restored before this function returns
+ * and only changes a definition whose name is `bash`.
+ * @param {object} scope - isolated scope providing tools/terminals/workingDirectory.
+ * @param {object} toolBash - imported @deepseek-ai/dsh-tool-bash-persistent module.
+ * @param {object} config - resolved official tool configuration.
+ * @returns {object} the registered bash definition.
+ */
+export function installLeanBashTool(scope, toolBash, config) {
+  const service = scope.get('tools') ?? scope.tools
+  const raw = service?.[CORDIS_ORIGINAL] ?? service
+  if (raw === undefined || raw === null || typeof raw.register !== 'function') {
+    throw new Error('zenith-mode: tools service unavailable for the lean persistent Bash tool')
+  }
+  if (typeof toolBash?.apply !== 'function') {
+    throw new Error('zenith-mode: installed DSH does not export the persistent Bash tool apply()')
+  }
+  const originalRegister = raw.register
+  const hadOwnRegister = Object.hasOwn(raw, 'register')
+  let registered
+  const zenLeanBashRegister = function zenLeanBashRegister(tool) {
+    try {
+      if (tool?.name === 'bash') {
+        registered = minimizeBashToolSchema(tool)
+      }
+      return originalRegister.call(raw, tool)
+    } finally {
+      // The official apply() registers exactly one tool synchronously. Restore
+      // immediately so no other plugin or later registration can be affected.
+      if (raw.register === zenLeanBashRegister) {
+        if (hadOwnRegister) raw.register = originalRegister
+        else delete raw.register
+      }
+    }
+  }
+  raw.register = zenLeanBashRegister
+  try {
+    toolBash.apply(scope, config)
+  } finally {
+    if (raw.register === zenLeanBashRegister) {
+      if (hadOwnRegister) raw.register = originalRegister
+      else delete raw.register
+    }
+  }
+  if (registered === undefined) throw new Error('zenith-mode: official persistent Bash tool did not register a bash definition')
+  return registered
+}
+
 export async function apply(ctx, config) {
+  // Companion row inside the isolated `persistent-shell` group: prepare the
+  // bundled PortableGit cache and register DSH's own persistent Bash backend
+  // with the computed executable path. The tool row in the same group then
+  // reaches this backend through the group's isolated `terminals` service.
+  if (config?.gitBashRuntime === true) {
+    const runtime = await ensurePortableGit()
+    const terminalBash = await import(moduleSpecifier('@deepseek-ai/dsh-terminal-bash'))
+    if (typeof terminalBash.apply !== 'function') {
+      throw new Error('zenith-mode: installed DSH does not export the persistent Bash backend apply()')
+    }
+    ctx.inject(['terminals', 'sandboxPolicy', 'subprocess', 'workingDirectory'], (scope) => {
+      // Calling the installed plugin's apply() directly bypasses Cordis' schema
+      // defaulting, so spell out every field of dsh-terminal-bash's resolved
+      // config (DSH 0.3.0-rc.4). Only the backend type, executable and timeout
+      // differ from that package's own defaults.
+      terminalBash.apply(scope, {
+        backendType: GIT_BASH_BACKEND_TYPE,
+        shellDialect: 'bash',
+        shellPath: runtime.bashPath,
+        shellArgs: ['--noprofile', '--norc', '-i'],
+        rows: 40,
+        cols: 160,
+        scrollbackLines: 10_000,
+        scrollbackMaxBytes: 4 * 1024 * 1024,
+        maxReadBytes: 256 * 1024,
+        pollIntervalMs: 50,
+        exactProbeAfterMs: 150,
+        idleSilenceMs: 3000,
+        handoffGraceMs: 500,
+        promptTailGraceMs: 0,
+        timeoutMs: GIT_BASH_TIMEOUT_MS,
+        disposeGraceMs: 3000,
+      })
+      scope.logger?.info?.('zenith-mode: bundled Git Bash backend ready (%s)', runtime.bashPath)
+    })
+    return
+  }
+
+  // The only initial shell tool on every platform. It is DSH's official
+  // persistent Bash implementation, registered through a one-shot interceptor
+  // that removes only the command parameter's prose. Config is spelled out
+  // because calling the installed apply() directly bypasses Cordis defaults.
+  if (config?.leanBashTool === true) {
+    const toolBash = await import(moduleSpecifier('@deepseek-ai/dsh-tool-bash-persistent'))
+    const backendType = typeof config.backendType === 'string' && config.backendType.trim().length > 0
+      ? config.backendType
+      : 'shell'
+    const timeoutMs = Number.isSafeInteger(config.timeoutMs) && config.timeoutMs > 0 ? config.timeoutMs : GIT_BASH_TIMEOUT_MS
+    const maxOutputChars = Number.isSafeInteger(config.maxOutputChars) && config.maxOutputChars > 0 ? config.maxOutputChars : 16_000
+    ctx.inject(['tools', 'terminals', 'workingDirectory'], (scope) => {
+      installLeanBashTool(scope, toolBash, {
+        backendType,
+        timeoutMs,
+        maxOutputChars,
+        description: typeof config.description === 'string' && config.description.trim().length > 0 ? config.description : '.',
+      })
+    })
+    return
+  }
+
   // Companion row inside the isolated `persistent-shell` group: install the
   // pad and nothing else. It must not register a second `tools` tool or a
   // second set of collapse listeners.
   if (config?.terminalShield === true) {
     ctx.inject(['terminals'], (scope) => {
       if (!installTerminalShield(scope)) {
-        scope.logger?.warn?.('zen-mode: terminals service unavailable; the pwsh first-character shield was not installed')
+        scope.logger?.warn?.('zenith-mode: terminals service unavailable; the pwsh first-character shield was not installed')
       }
     })
     return
@@ -482,6 +685,18 @@ export async function apply(ctx, config) {
     ...(Array.isArray(config?.pinned) ? config.pinned.map(String) : []),
   ])
   const truncate = config?.truncate !== false
+  const bashConfig = config?.psBash
+  const psBash = process.platform === 'win32' && bashConfig?.enabled === true
+    ? new PsBashPool({
+        timeoutMs: Number.isSafeInteger(bashConfig.timeoutMs) && bashConfig.timeoutMs > 0 ? bashConfig.timeoutMs : PSBASH_TIMEOUT_MS,
+        maxOutputChars: Number.isSafeInteger(bashConfig.maxOutputChars) && bashConfig.maxOutputChars > 0 ? bashConfig.maxOutputChars : PSBASH_MAX_OUTPUT_CHARS,
+      })
+    : undefined
+  if (psBash !== undefined) {
+    ctx.effect(() => async () => {
+      await psBash.disposeAll()
+    }, 'zenith-mode: ps-bash worker cleanup')
+  }
 
   // The native root registry class this mode builds its filtered view on — the
   // same one the composition's own `tool-registry-native` row uses. Imported
@@ -528,7 +743,7 @@ export async function apply(ctx, config) {
       writeFileSync(target, EMPTY_MEMORY_NOTE, { flag: 'wx' })
     } catch (error) {
       if (error?.code !== 'EEXIST') {
-        ctx.logger?.warn?.('zen-mode: could not create the memory file %s: %s', target, String(error))
+        ctx.logger?.warn?.('zenith-mode: could not create the memory file %s: %s', target, String(error))
       }
     }
   }
@@ -549,12 +764,38 @@ export async function apply(ctx, config) {
 
   // ── the mask ──────────────────────────────────────────────────────────────
 
-  /** Per-agent: names the model loaded. */
+  /** Per-agent: names the model loaded during the current turn. */
   const loadedOf = new WeakMap()
   /** Per-agent: the NativeToolRegistry behind the filtered root. */
   const poolOf = new WeakMap()
   /** Per-agent: disposer of the filtered root installed for it. */
   const maskOf = new WeakMap()
+  /** Per-session: live agents whose loaded sets a new turn must clear. */
+  const agentsBySession = new WeakMap()
+
+  const resetLoaded = (agent) => {
+    loadedOf.set(agent, new Set())
+  }
+
+  const rememberAgent = (agent) => {
+    const session = agent?.session
+    if (session === null || typeof session !== 'object') return
+    let agents = agentsBySession.get(session)
+    if (agents === undefined) {
+      agents = new Set()
+      agentsBySession.set(session, agents)
+    }
+    agents.add(agent)
+  }
+
+  const forgetAgent = (agent) => {
+    const session = agent?.session
+    if (session === null || typeof session !== 'object') return
+    const agents = agentsBySession.get(session)
+    if (agents === undefined) return
+    agents.delete(agent)
+    if (agents.size === 0) agentsBySession.delete(session)
+  }
 
   /**
    * One agent's tool registry, reached through its own context so the lookup
@@ -588,7 +829,7 @@ export async function apply(ctx, config) {
       try {
         return new Map(back.getAll(agent).map((entry) => [entry.name, entry]))
       } catch (error) {
-        ctx.logger?.warn?.('zen-mode: could not read the tool pool: %s', String(error))
+        ctx.logger?.warn?.('zenith-mode: could not read the tool pool: %s', String(error))
         return undefined
       }
     }
@@ -597,7 +838,7 @@ export async function apply(ctx, config) {
     try {
       return new Map([...registry.getAll(agent)].map((entry) => [entry.name, entry]))
     } catch (error) {
-      ctx.logger?.warn?.('zen-mode: could not read the tool pool yet: %s', String(error))
+      ctx.logger?.warn?.('zenith-mode: could not read the tool pool yet: %s', String(error))
       return undefined
     }
   }
@@ -619,7 +860,8 @@ export async function apply(ctx, config) {
    * so its filter sees those own-scope contributions too.
    *
    * The predicate reads the live `loadedOf` set, so installing happens once per
-   * agent and `load`/`unload` only mutate that set.
+   * agent; `load`/`unload` mutate the current turn's set, and the next turn's
+   * `turn/start` swaps in a fresh empty one before the loop captures tools.
    */
   const remask = (agent) => {
     if (maskOf.has(agent)) return
@@ -638,12 +880,13 @@ export async function apply(ctx, config) {
       maskOf.set(agent, registry.setRoot(view))
     } catch (error) {
       poolOf.delete(agent)
-      ctx.logger?.warn?.('zen-mode: could not install the tool mask: %s', String(error))
+      ctx.logger?.warn?.('zenith-mode: could not install the tool mask: %s', String(error))
     }
   }
 
   ctx.on('agent/created', ({ agent }) => {
-    if (!loadedOf.has(agent)) loadedOf.set(agent, new Set())
+    rememberAgent(agent)
+    resetLoaded(agent)
     ensureMemoryFile(agent?.session)
     remask(agent)
   })
@@ -651,18 +894,38 @@ export async function apply(ctx, config) {
   // `agent/created` can arrive before the composition has finished wiring its
   // tool services. `agent/status` turns `running` before every turn, ahead of
   // the step that captures the tool list, so this retries an install that was
-  // skipped earlier. It is a no-op once the filtered root is in place.
+  // skipped earlier. Entering `running` from idle also discards any names left
+  // by an aborted or failed turn. It is a no-op once the filtered root is in place.
   ctx.on('agent/status', ({ agent, status }) => {
     if (status !== 'running') return
-    if (!loadedOf.has(agent)) loadedOf.set(agent, new Set())
+    rememberAgent(agent)
+    resetLoaded(agent)
     remask(agent)
+  })
+
+  // A driver can run a queued next turn immediately without returning to idle,
+  // so `agent/status` alone misses that boundary. `turn/start` is committed
+  // synchronously before the loop captures the turn's first ToolStep; clearing
+  // here makes the very first request of the new turn see only pinned tools.
+  // The filtered view reads `loadedOf` live, so no reinstall is needed.
+  ctx.on('session/event', (session, event) => {
+    if (event?.type !== 'turn/start') return
+    const agents = agentsBySession.get(session)
+    if (agents === undefined) return
+    for (const agent of agents) resetLoaded(agent)
   })
 
   ctx.on('agent/disposed', ({ agent }) => {
     // The agent's scope disposes the installed root with it; drop our bookkeeping.
+    forgetAgent(agent)
     loadedOf.delete(agent)
     poolOf.delete(agent)
     maskOf.delete(agent)
+    if (psBash !== undefined) {
+      psBash.disposeOwner(agent).catch((error) => {
+        ctx.logger?.warn?.('zenith-mode: could not dispose the bash worker: %s', String(error))
+      })
+    }
   })
 
   // ── the `tools` tool ──────────────────────────────────────────────────────
@@ -688,9 +951,19 @@ export async function apply(ctx, config) {
       }
     })()
     if (registry === undefined) {
-      ctx.logger?.warn?.('zen-mode: no tool registry in this scope; the tools tool is not offered')
+      ctx.logger?.warn?.('zenith-mode: no tool registry in this scope; the tools tool is not offered')
       return
     }
+    if (psBash !== undefined) {
+      let workingDirectory
+      try {
+        workingDirectory = ctx.get('workingDirectory')
+      } catch {
+        workingDirectory = undefined
+      }
+      registry.register(createPsBashTool(psBash, { workingDirectory, logger: ctx.logger }))
+    }
+
     registry.register({
       name: 'tools',
       // One line only: `mode` is self-describing through its enum, and the two
@@ -775,7 +1048,7 @@ export async function apply(ctx, config) {
           const added = names.filter((toolName) => !loaded.has(toolName))
           const present = names.filter((toolName) => loaded.has(toolName))
           return [
-            ...added.length > 0 ? [`Loaded: ${added.join(', ')}. Callable from your next step onward.`] : [],
+            ...added.length > 0 ? [`Loaded: ${added.join(', ')}. This turn only; callable from your next step onward.`] : [],
             ...present.length > 0 ? [`Already loaded: ${present.join(', ')}.`] : [],
           ].join('\n') || 'Nothing to load.'
         }
@@ -911,9 +1184,184 @@ export async function apply(ctx, config) {
     collapsedThrough.set(session, turn)
   }
 
+  // ── canonical system head ────────────────────────────────────────────────
+  //
+  // `complete: true` means the newest persona supersedes earlier sections, but
+  // DSH records that change as a NEW `system/message`; it does not rewrite the
+  // old system head. The pi-ai adapter concatenates all leading system messages,
+  // so a resumed old Zen session kept sending both:
+  //
+  //   old: "pwsh使用命令，tools查找工具。"
+  //   new: "From this point onward…" + "bash执行命令；tools查找工具。"
+  //
+  // The model could follow the old ghost and try PowerShell cmdlets even though
+  // its tool schema already contained only `bash` and `tools`. Replace the
+  // protected head with a clean snapshot of the CURRENT assembled persona and
+  // let Zen's collapse shadow any later system updates. The admission state is
+  // updated too, so the loop's own systemUpdates() sees no delta afterwards.
+
+  const normalizeSystemHead = async (agent, turn, step, modelSelection, signal) => {
+    const session = agent?.session
+    if (session?.surface === undefined || typeof session.eventAt !== 'function') return false
+    const nodes = [...session.surface.nodes]
+    if (nodes.length === 0) return false
+    const headSeq = nodes[0]
+    const headEvent = session.eventAt(headSeq)
+    if (headEvent?.type !== 'system/message') return false
+
+    const service = systemPrompt
+    if (typeof service?.assemble !== 'function') return false
+    let assembly
+    try {
+      assembly = await service.assemble({
+        agent,
+        session,
+        scope: agent,
+        ...modelSelection === undefined ? {} : { modelSelection },
+        ...signal === undefined ? {} : { signal },
+      })
+    } catch (error) {
+      ctx.logger?.warn?.('zenith-mode: could not assemble the current system prompt: %s', String(error))
+      return false
+    }
+
+    // Zen's persona is the only complete section and the registry restores it
+    // after the presentation waterfall. Refuse to canonicalize any other shape.
+    const active = (assembly?.sections ?? []).filter((section) => !section.retire)
+    if (active.length !== 1 || active[0].complete !== true) return false
+    let renderPrompt
+    try {
+      ({ renderPrompt } = await promptApi())
+    } catch (error) {
+      ctx.logger?.warn?.('zenith-mode: could not load the system-prompt renderer: %s', String(error))
+      return false
+    }
+    if (typeof renderPrompt !== 'function') return false
+    const text = renderPrompt(assembly)
+    if (typeof text !== 'string' || text.length === 0) return false
+
+    const { name, order } = active[0]
+    const current = headEvent.data.message
+    const otherSystem = nodes.slice(1).some((seq) => session.eventAt(seq)?.type === 'system/message')
+    const content = current?.content
+    const source = current?.source
+    const section = Array.isArray(source?.sections) ? source.sections[0] : undefined
+    const clean = !otherSystem
+      && current?.role === 'system'
+      && content?.length === 1
+      && content[0]?.type === 'text'
+      && content[0].text === text
+      && source?.kind === 'system-prompt'
+      && source.reset === true
+      && source.complete === true
+      && source.sections?.length === 1
+      && section?.state === 'active'
+      && section.name === name
+      && section.order === order
+      && section.contentIndex === 0
+    if (clean) return false
+
+    const { createMessage } = await llm()
+    const message = createMessage({
+      role: 'system',
+      content: [{ type: 'text', text }],
+      source: {
+        kind: 'system-prompt',
+        sections: [{ name, order, state: 'active', contentIndex: 0 }],
+        reset: true,
+        complete: true,
+      },
+    })
+    session.append('system/message', { turn, step, message }, {
+      surfaceOp: { op: 'replace', startSeq: headSeq, endSeq: headSeq },
+      sourceEventSeqs: [headSeq],
+    })
+    return true
+  }
+
+  // ── system-injected user-role notices ─────────────────────────────────────
+  //
+  // Two DSH subsystems add text to a turn without touching the system prompt:
+  //
+  //  - `dsh-agent-loop` materializes runtime context as a user-role snapshot.
+  //    A fresh Zen session usually has none, but Timeline registers two
+  //    contexts with `required: true`, which deliberately bypasses
+  //    `suppressRuntimeContext()`. Once a nonempty snapshot has been retained,
+  //    removing it on the next turn makes the loop emit a separate user-role
+  //    reminder "Current runtime context: none…". Only that empty reminder is
+  //    suppressed here; nonempty snapshots such as Timeline's maintenance
+  //    checkpoint keep their intended meaning.
+  //  - `dsh-user-approval` queues a user-role switch notice through
+  //    `agent.inject()` whenever the policy changes. It is informational; the
+  //    approval service still enforces the policy without this text.
+  //
+  // Both are dropped before admission. They never enter the model request or
+  // consume prompt tokens. Ordinary user input, tool results, and nonempty
+  // runtime-context snapshots pass through unchanged.
+
+  const suppressedRuntimeContexts = new Map()
+
+  /** The projection's empty-snapshot message is the "runtime context: none" reminder. */
+  const isClearedRuntimeContext = (message) => {
+    const source = message?.source
+    return source?.kind === 'runtime-context'
+      && source.form === 'snapshot'
+      && Array.isArray(source.sections)
+      && source.sections.length === 0
+  }
+
+  /**
+   * Filter this one Agent's runtime-context projection so it never proposes the
+   * empty "context: none" reminder. Nonempty snapshots are returned untouched.
+   * `Agent.runtimeContext` is a TypeScript-private field, not an Agent API; it
+   * exists on the installed agent-loop's runtime instance. The projection is
+   * restored when this plugin unloads, and a missing shape is reported rather
+   * than silently assumed to work on a newer DSH.
+   */
+  const filterRuntimeContext = (agent) => {
+    const runtimeContext = agent?.runtimeContext
+    if (runtimeContext === null || typeof runtimeContext !== 'object'
+      || typeof runtimeContext.project !== 'function') return false
+    if (suppressedRuntimeContexts.has(runtimeContext)) return true
+    const original = runtimeContext.project
+    const filtered = function (...args) {
+      const message = original.apply(this, args)
+      return isClearedRuntimeContext(message) ? undefined : message
+    }
+    try {
+      runtimeContext.project = filtered
+    } catch {
+      return false
+    }
+    if (runtimeContext.project !== filtered) return false
+    suppressedRuntimeContexts.set(runtimeContext, { original, filtered })
+    return true
+  }
+
+  ctx.effect(() => () => {
+    for (const [runtimeContext, { original, filtered }] of suppressedRuntimeContexts) {
+      if (runtimeContext.project === filtered) {
+        try {
+          runtimeContext.project = original
+        } catch {
+          /* the Agent was disposed; its projection goes with it */
+        }
+      }
+    }
+    suppressedRuntimeContexts.clear()
+  }, 'zenith-mode: runtime-context filter cleanup')
+
+  const warnedMissingProjection = new WeakSet()
+
+  /** User-role messages authored by DSH that Zen deliberately drops. */
+  const isSuppressedNotice = (message) => {
+    const kind = message?.source?.kind
+    return kind === 'user-approval' || isClearedRuntimeContext(message)
+  }
+
   // ── wiring ────────────────────────────────────────────────────────────────
 
-  ctx.on('agent/pre-step', async ({ agent, turn, step }, next) => {
+  ctx.on('agent/pre-step', async ({ agent, turn, step, signal, modelSelection }, next) => {
     // step 1 is the turn's first step: turn/start is committed and this turn's
     // messages are not queued yet, so the cut lands exactly between turns.
     if (step === 1) {
@@ -924,15 +1372,34 @@ export async function apply(ctx, config) {
         try {
           await collapse(agent, turn)
         } catch (error) {
-          ctx.logger?.warn?.('zen-mode: could not collapse history: %s', String(error))
+          ctx.logger?.warn?.('zenith-mode: could not collapse history: %s', String(error))
         }
       }
+      // Run after collapse so later system updates are already off the surface.
+      // This rewrites the protected head when a resumed session still carries
+      // an older persona, and is a no-op once the head is already canonical.
+      try {
+        await normalizeSystemHead(agent, turn, step, modelSelection, signal)
+      } catch (error) {
+        ctx.logger?.warn?.('zenith-mode: could not normalize the system prompt head: %s', String(error))
+      }
     }
-    return next()
+
+    // Install before `next()`: the loop's default pre-step terminal calls
+    // `runtimeContext.project()`, and its later step() calls it again.
+    if (!filterRuntimeContext(agent) && agent !== null && typeof agent === 'object' && !warnedMissingProjection.has(agent)) {
+      warnedMissingProjection.add(agent)
+      ctx.logger?.warn?.('zenith-mode: agent.runtimeContext.project is unavailable; the empty runtime-context reminder may still enter this turn')
+    }
+
+    const decision = await next()
+    if (decision?.kind !== 'enter' || !Array.isArray(decision.messages)) return decision
+    const messages = decision.messages.filter((message) => !isSuppressedNotice(message))
+    return messages.length === decision.messages.length ? decision : { ...decision, messages }
   })
 
   // Awaited so the tool exists before the first turn rather than appearing later.
   return define().catch((error) => {
-    ctx.logger?.error?.('zen-mode: could not register the tools tool: %s', String(error))
+    ctx.logger?.error?.('zenith-mode: could not register the tools tool: %s', String(error))
   })
 }

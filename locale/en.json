@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Zen mode",
-    "description": "An extra agent preset that carries no cross-turn context. Each turn starts from the system prompt plus that turn's messages only, a short persona names a memory file in the workspace, and one `tools` tool searches, loads, and unloads the rest of the tool surface on demand.",
+    "title": "Zen模式",
+    "description": "Zen模式 (dsh-zenith-mode): an extra agent preset that carries no cross-turn context. Each turn starts from the system prompt plus that turn's messages only, and a short persona names a memory file in the workspace. One `tools` tool searches, loads, and unloads the rest of the tool surface on demand; loaded tools last for the current turn only and must be loaded again on the next. On Windows its only default shell is a persistent Git Bash from the plugin's bundled PortableGit runtime.",
     "detail": "docs/DETAIL.md"
   }
 }

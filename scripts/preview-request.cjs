@@ -1,8 +1,9 @@
 /**
  * Rebuild the exact request a zen session sends, from the real sources.
  *
- * The two tool schemas come from `defineTool` itself, not from a hand copy, so
- * this preview cannot drift from what the plugin actually registers. The system
+ * The tool schemas come from `defineTool` itself (and from the literal raw
+ * `bash` definition), not from a hand copy of the full wire shape, so this
+ * preview cannot drift from what the plugin actually registers. The system
  * prompt comes from the patch, with the memory variable resolved the way the
  * plugin resolves it.
  *
@@ -29,13 +30,16 @@ const memoryPath = /memoryPath: (\S+)/.exec(patch)?.[1] ?? '.zen/memory.md'
 const cwd = process.cwd()
 const system = persona.replaceAll('{{zen_memory_path}}', path.join(cwd, memoryPath))
 
-// ── the two tools, built the way index.js builds them ────────────────────
+// ── initial tools, shaped the way index.js registers them ────────────────
 
 const noop = { schema: { type: 'string' }, render: () => [] }
 
-const pwsh = defineTool({
-  name: 'pwsh',
-  description: '',
+// Windows 1.3.0 registers DSH's persistent Bash tool over the bundled
+// PortableGit runtime. The plugin strips the installed parameter prose; only
+// the structural schema remains. This mirrors minimizeBashToolSchema().
+const bash = defineTool({
+  name: 'bash',
+  description: '.',
   parameters: { command: { type: 'string', required: true } },
   output: noop,
   execute: async () => '',
@@ -63,7 +67,7 @@ const request = {
   max_tokens: 8192,
   system,
   messages: [{ role: 'user', content: [{ type: 'text', text: '<用户在这一回合说的话>' }] }],
-  tools: [wire(pwsh), wire(tools)],
+  tools: [wire(bash), wire(tools)],
 }
 
 // ── report, using the token meter's own heuristic (characters / 4) ───────
@@ -72,7 +76,7 @@ const tokens = (value) => Math.ceil(JSON.stringify(value, null, 0).length / 4)
 
 const rows = [
   ['system（persona 渲染后）', tokens(system)],
-  ['tools[0] pwsh', tokens(request.tools[0])],
+  ['tools[0] bash', tokens(request.tools[0])],
   ['tools[1] tools', tokens(request.tools[1])],
   ['messages（一条 user）', tokens(request.messages[0])],
 ]

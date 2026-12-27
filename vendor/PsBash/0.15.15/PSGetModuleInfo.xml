@@ -1,0 +1,330 @@
+<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">
+  <Obj RefId="0">
+    <TN RefId="0">
+      <T>Microsoft.PowerShell.Commands.PSRepositoryItemInfo</T>
+      <T>System.Management.Automation.PSCustomObject</T>
+      <T>System.Object</T>
+    </TN>
+    <MS>
+      <S N="Name">PsBash</S>
+      <S N="Version">0.15.15</S>
+      <S N="Type">Module</S>
+      <S N="Description">Real bash commands for PowerShell with typed objects. 76 commands (ls, grep, sort, awk, sed, jq, find, ps, du, tar, etc.) that accept real bash flags and return structured PowerShell objects while producing identical text output. Pipeline bridge pattern preserves typed objects through grep, sort, head, tail.</S>
+      <S N="Author">Andy Brummer</S>
+      <S N="CompanyName">abrummer</S>
+      <S N="Copyright">(c) Andy Brummer. All rights reserved.</S>
+      <DT N="PublishedDate">2026-12-25T19:52:47+08:00</DT>
+      <Nil N="InstalledDate" />
+      <Nil N="UpdatedDate" />
+      <URI N="LicenseUri">https://github.com/standardbeagle/ps-bash/blob/main/LICENSE</URI>
+      <URI N="ProjectUri">https://github.com/standardbeagle/ps-bash</URI>
+      <Nil N="IconUri" />
+      <Obj N="Tags" RefId="1">
+        <TN RefId="1">
+          <T>System.Object[]</T>
+          <T>System.Array</T>
+          <T>System.Object</T>
+        </TN>
+        <LST>
+          <S>bash</S>
+          <S>linux</S>
+          <S>cross-platform</S>
+          <S>cli</S>
+          <S>grep</S>
+          <S>awk</S>
+          <S>sed</S>
+          <S>jq</S>
+          <S>pipeline</S>
+          <S>typed-objects</S>
+          <S>powershell-module</S>
+          <S>devops</S>
+          <S>unix</S>
+          <S>shell</S>
+          <S>commands</S>
+          <S>windows</S>
+          <S>macos</S>
+          <S>PSEdition_Core</S>
+          <S>PSModule</S>
+          <S>PSFunction_Compare-Version</S>
+          <S>PSFunction_Complete-BashBgJob</S>
+          <S>PSFunction_Complete-BashBgJobsAtExit</S>
+          <S>PSFunction_ConvertFrom-BashArgs</S>
+          <S>PSFunction_ConvertFrom-HumanNumeric</S>
+          <S>PSFunction_ConvertFrom-MonthName</S>
+          <S>PSFunction_ConvertFrom-SimpleYaml</S>
+          <S>PSFunction_ConvertFrom-YamlValue</S>
+          <S>PSFunction_ConvertTo-BrowseRow</S>
+          <S>PSFunction_ConvertTo-JqJson</S>
+          <S>PSFunction_ConvertTo-PermissionString</S>
+          <S>PSFunction_ConvertTo-SimpleYaml</S>
+          <S>PSFunction_Disable-BashHookPrompt</S>
+          <S>PSFunction_Emit-BashLine</S>
+          <S>PSFunction_Enable-BashHookPrompt</S>
+          <S>PSFunction_Expand-EscapeSequences</S>
+          <S>PSFunction_Find-JqBranchKeyword</S>
+          <S>PSFunction_Find-JqKeyword</S>
+          <S>PSFunction_Find-JqTopLevelChar</S>
+          <S>PSFunction_Find-JqTopLevelStr</S>
+          <S>PSFunction_Format-BashDate</S>
+          <S>PSFunction_Format-BashSize</S>
+          <S>PSFunction_Format-LsGrid</S>
+          <S>PSFunction_Format-LsLine</S>
+          <S>PSFunction_Get-BashFileInfo</S>
+          <S>PSFunction_Get-BashItem</S>
+          <S>PSFunction_Test-BashPath</S>
+          <S>PSFunction_Get-BashTestItem</S>
+          <S>PSFunction_Get-BashJobCount</S>
+          <S>PSFunction_Get-BashLsProviderEntries</S>
+          <S>PSFunction_Get-BashPlatform</S>
+          <S>PSFunction_Get-BashText</S>
+          <S>PSFunction_Get-BrowseDisplayProperties</S>
+          <S>PSFunction_Get-BrowseTargetText</S>
+          <S>PSFunction_Get-JqMatchingBracket</S>
+          <S>PSFunction_Get-LsDisplayName</S>
+          <S>PSFunction_Get-LsEntryFromFsi</S>
+          <S>PSFunction_Get-LsEntryFromPsItem</S>
+          <S>PSFunction_Initialize-BrowseAdapters</S>
+          <S>PSFunction_Invoke-BashBg</S>
+          <S>PSFunction_Invoke-BashFg</S>
+          <S>PSFunction_Invoke-BashJobs</S>
+          <S>PSFunction_Invoke-BashSed</S>
+          <S>PSFunction_Invoke-BashGrep</S>
+          <S>PSFunction_Invoke-BashWait</S>
+          <S>PSFunction_Invoke-BashBind</S>
+          <S>PSFunction_Invoke-BashCaller</S>
+          <S>PSFunction_Invoke-BashDisown</S>
+          <S>PSFunction_Invoke-BashEnable</S>
+          <S>PSFunction_Invoke-BashLogout</S>
+          <S>PSFunction_Invoke-BashSuspend</S>
+          <S>PSFunction_Invoke-BrowseAction</S>
+          <S>PSFunction_Invoke-BrowseCommand</S>
+          <S>PSFunction_Invoke-BrowseInteractive</S>
+          <S>PSFunction_Invoke-JqFilter</S>
+          <S>PSFunction_Invoke-JqIf</S>
+          <S>PSFunction_Invoke-JqRecurse</S>
+          <S>PSFunction_Invoke-JqSelect</S>
+          <S>PSFunction_Invoke-ProcessSub</S>
+          <S>PSFunction_New-BashProcessSubPath</S>
+          <S>PSFunction_Invoke-ProcessSubPipeline</S>
+          <S>PSFunction_Invoke-ProcessSubString</S>
+          <S>PSFunction_New-BashObject</S>
+          <S>PSFunction_New-BrowseAction</S>
+          <S>PSFunction_New-BrowseAdapter</S>
+          <S>PSFunction_New-BrowseBinding</S>
+          <S>PSFunction_New-BrowseSafetyPreview</S>
+          <S>PSFunction_Register-BrowseAdapter</S>
+          <S>PSFunction_Get-BrowseAdapter</S>
+          <S>PSFunction_Unregister-BrowseAdapter</S>
+          <S>PSFunction_New-FlagDefs</S>
+          <S>PSFunction_Open-BashFileReader</S>
+          <S>PSFunction_Read-BashFileBytes</S>
+          <S>PSFunction_Read-BashFileLines</S>
+          <S>PSFunction_Read-BashFileRaw</S>
+          <S>PSFunction_Read-BashFileStreaming</S>
+          <S>PSFunction_Register-BashCompletions</S>
+          <S>PSFunction_Register-BashLsProvider</S>
+          <S>PSFunction_Remove-BashBgFinished</S>
+          <S>PSFunction_Remove-BashBgState</S>
+          <S>PSFunction_Resolve-BashCommand</S>
+          <S>PSFunction_Resolve-BashGlob</S>
+          <S>PSFunction_Resolve-BrowseAdapter</S>
+          <S>PSFunction_Resolve-JqDotPath</S>
+          <S>PSFunction_Resolve-JqStringInterpolation</S>
+          <S>PSFunction_Set-BashDisplayProperty</S>
+          <S>PSFunction_Set-BashErrorMode</S>
+          <S>PSFunction_Show-BashHelp</S>
+          <S>PSFunction_Split-JqComma</S>
+          <S>PSFunction_Split-JqPipe</S>
+          <S>PSFunction_Stop-BashWithoutHome</S>
+          <S>PSFunction_Stop-BashWithoutTmp</S>
+          <S>PSFunction_Test-BashHelpFlag</S>
+          <S>PSFunction_Test-BrowseCommandRequiresConfirmation</S>
+          <S>PSFunction_Write-BashBgSignalReport</S>
+          <S>PSFunction_Write-BashError</S>
+          <S>PSFunction_Write-BashFileRaw</S>
+          <S>PSFunction_Write-BashFileText</S>
+          <S>PSFunction_Write-BashHostStderr</S>
+        </LST>
+      </Obj>
+      <Obj N="Includes" RefId="2">
+        <TN RefId="2">
+          <T>System.Collections.Hashtable</T>
+          <T>System.Object</T>
+        </TN>
+        <DCT>
+          <En>
+            <S N="Key">Function</S>
+            <Obj N="Value" RefId="3">
+              <TNRef RefId="1" />
+              <LST />
+            </Obj>
+          </En>
+          <En>
+            <S N="Key">RoleCapability</S>
+            <Ref N="Value" RefId="3" />
+          </En>
+          <En>
+            <S N="Key">DscResource</S>
+            <Ref N="Value" RefId="3" />
+          </En>
+          <En>
+            <S N="Key">Cmdlet</S>
+            <Ref N="Value" RefId="3" />
+          </En>
+          <En>
+            <S N="Key">Command</S>
+            <Obj N="Value" RefId="4">
+              <TNRef RefId="1" />
+              <LST>
+                <S>Compare-Version</S>
+                <S>Complete-BashBgJob</S>
+                <S>Complete-BashBgJobsAtExit</S>
+                <S>ConvertFrom-BashArgs</S>
+                <S>ConvertFrom-HumanNumeric</S>
+                <S>ConvertFrom-MonthName</S>
+                <S>ConvertFrom-SimpleYaml</S>
+                <S>ConvertFrom-YamlValue</S>
+                <S>ConvertTo-BrowseRow</S>
+                <S>ConvertTo-JqJson</S>
+                <S>ConvertTo-PermissionString</S>
+                <S>ConvertTo-SimpleYaml</S>
+                <S>Disable-BashHookPrompt</S>
+                <S>Emit-BashLine</S>
+                <S>Enable-BashHookPrompt</S>
+                <S>Expand-EscapeSequences</S>
+                <S>Find-JqBranchKeyword</S>
+                <S>Find-JqKeyword</S>
+                <S>Find-JqTopLevelChar</S>
+                <S>Find-JqTopLevelStr</S>
+                <S>Format-BashDate</S>
+                <S>Format-BashSize</S>
+                <S>Format-LsGrid</S>
+                <S>Format-LsLine</S>
+                <S>Get-BashFileInfo</S>
+                <S>Get-BashItem</S>
+                <S>Test-BashPath</S>
+                <S>Get-BashTestItem</S>
+                <S>Get-BashJobCount</S>
+                <S>Get-BashLsProviderEntries</S>
+                <S>Get-BashPlatform</S>
+                <S>Get-BashText</S>
+                <S>Get-BrowseDisplayProperties</S>
+                <S>Get-BrowseTargetText</S>
+                <S>Get-JqMatchingBracket</S>
+                <S>Get-LsDisplayName</S>
+                <S>Get-LsEntryFromFsi</S>
+                <S>Get-LsEntryFromPsItem</S>
+                <S>Initialize-BrowseAdapters</S>
+                <S>Invoke-BashBg</S>
+                <S>Invoke-BashFg</S>
+                <S>Invoke-BashJobs</S>
+                <S>Invoke-BashSed</S>
+                <S>Invoke-BashGrep</S>
+                <S>Invoke-BashWait</S>
+                <S>Invoke-BashBind</S>
+                <S>Invoke-BashCaller</S>
+                <S>Invoke-BashDisown</S>
+                <S>Invoke-BashEnable</S>
+                <S>Invoke-BashLogout</S>
+                <S>Invoke-BashSuspend</S>
+                <S>Invoke-BrowseAction</S>
+                <S>Invoke-BrowseCommand</S>
+                <S>Invoke-BrowseInteractive</S>
+                <S>Invoke-JqFilter</S>
+                <S>Invoke-JqIf</S>
+                <S>Invoke-JqRecurse</S>
+                <S>Invoke-JqSelect</S>
+                <S>Invoke-ProcessSub</S>
+                <S>New-BashProcessSubPath</S>
+                <S>Invoke-ProcessSubPipeline</S>
+                <S>Invoke-ProcessSubString</S>
+                <S>New-BashObject</S>
+                <S>New-BrowseAction</S>
+                <S>New-BrowseAdapter</S>
+                <S>New-BrowseBinding</S>
+                <S>New-BrowseSafetyPreview</S>
+                <S>Register-BrowseAdapter</S>
+                <S>Get-BrowseAdapter</S>
+                <S>Unregister-BrowseAdapter</S>
+                <S>New-FlagDefs</S>
+                <S>Open-BashFileReader</S>
+                <S>Read-BashFileBytes</S>
+                <S>Read-BashFileLines</S>
+                <S>Read-BashFileRaw</S>
+                <S>Read-BashFileStreaming</S>
+                <S>Register-BashCompletions</S>
+                <S>Register-BashLsProvider</S>
+                <S>Remove-BashBgFinished</S>
+                <S>Remove-BashBgState</S>
+                <S>Resolve-BashCommand</S>
+                <S>Resolve-BashGlob</S>
+                <S>Resolve-BrowseAdapter</S>
+                <S>Resolve-JqDotPath</S>
+                <S>Resolve-JqStringInterpolation</S>
+                <S>Set-BashDisplayProperty</S>
+                <S>Set-BashErrorMode</S>
+                <S>Show-BashHelp</S>
+                <S>Split-JqComma</S>
+                <S>Split-JqPipe</S>
+                <S>Stop-BashWithoutHome</S>
+                <S>Stop-BashWithoutTmp</S>
+                <S>Test-BashHelpFlag</S>
+                <S>Test-BrowseCommandRequiresConfirmation</S>
+                <S>Write-BashBgSignalReport</S>
+                <S>Write-BashError</S>
+                <S>Write-BashFileRaw</S>
+                <S>Write-BashFileText</S>
+                <S>Write-BashHostStderr</S>
+              </LST>
+            </Obj>
+          </En>
+          <En>
+            <S N="Key">Workflow</S>
+            <Ref N="Value" RefId="3" />
+          </En>
+        </DCT>
+      </Obj>
+      <Nil N="PowerShellGetFormatVersion" />
+      <S N="ReleaseNotes">v0.15.15: Quoting as in bash. Quoted text beside a variable is text: "$x"$e with x='a[b]' was a pattern and gave the file ab, and '*'$e gave every file in the folder. With an earlier version quote the whole word: "$x$e". A quoted ~/x is a file of that name in the current folder, no longer in your home folder, and Temp:x is a file name, not /tmp/x (on Windows C:/x is still the drive). [ -f ./"$name" ], [ a'b'c = abc ] and case a'b'c in abc) work; they said no. Check your scripts: in [[ $x =~ \d ]] a backslash before a letter, digit or _ only quotes it, so \d is the letter d. Write [0-9], [[:space:]] or [[:alnum:]_] for \d, \s and \w. cat &lt; -n reads the file -n. The host log says when a host could not write the file by which ps-bash host list and kill find it. v0.15.14: Commands that worked in the wrong folder. Linux and macOS: after cd into a folder whose name holds a backslash (cd 'a\b'), most commands went by the folder before it, so rm, mv, cp, sed -i, find -delete, a program or a job there deleted or overwrote files of the same name in that folder; ls and cat read it (0.15.7 and 0.15.13 checked). They now work in a\b. With an earlier version use full paths in such a folder. pushd from such a folder is refused with status 1. All systems: when the folder a script stands in is removed or renamed, relative names now fail; they could mean files in another folder. A program started there can be refused with status 126. cd to a full path first. A name with a colon (a:b) is a file in the current folder. Windows: /tmp could be the root of the drive when TEMP was missing or empty, so rm -rf /tmp/x could remove C:\x; it now comes from TEMP, TMP or your account's own temporary folder, or is an error. With an earlier version never empty or unset TEMP. /tmp stays the same while a command runs, also after export TEMP=. mktemp and &lt;( ) use the caller's temporary folder, not that of whoever called the shared host before. ps-bash starts without TEMP, TMP and USERPROFILE. ~ is your own home folder or an error, never a folder below the current one. rm protects both the folder HOME names and the home folder of your account. A terminal that embeds ps-bash: history keeps listing new commands after ( ... ). v0.15.13: cd my\ dir, cd ./'my dir' and cd a"b" enter the folder. They stayed where they were with status 0 (in 0.15.7 too), so the next command worked in the wrong folder, and PowerShell ran the name as a command. In earlier versions quote the whole name: cd 'my dir'. cd never reports success any more without having moved: an empty target is an error, status 1. Without HOME (env -i, a service, a container) ~ was the home folder of whoever called the shared host before, or /, so rm -rf ~/x could remove another folder; it is your own again. If you use 0.15.10 or earlier, update, and set HOME until then. In a background job write the path in full: in 0.15.7 its ~ could be another caller's even with HOME set. A HOME or TMPDIR that does not exist no longer breaks the commands of later callers. 0.15.12 was never published; its changes are here. v0.15.12: On Windows, \\* no longer lists the root of the current drive. rm -rf $dir\\* with an empty dir got the name of everything there (since 0.14.3); a word that begins with a literal backslash now stays text, as in bash. On Linux and macOS words a script passes on reach a program unchanged: PowerShell expanded *, ? and a leading ~ once more in run-time arguments, so git rm -- "$@" with an argument * got the name of every file, and sudo rm -rf $dir\\* with an empty dir of everything in /. On Windows rm and mv refuse a drive root in every spelling. Known issues, also in earlier versions (the changelog has the safe ways to write each): "$f"$ext is still a pattern, a quoted ~/x is the home folder, rm -r of a link that cannot be removed empties its target, and line ends and binary data change on the way to a file. 0.15.11 was never published; its changes are here. One bash word is always one argument. {} glued to text was cut in two, so xargs -I{} rm -rf {}/build ran rm -rf x /build; find -exec cp {} {}.bak was cut the same way. Also kept whole: a no-break space in a name, "$dir" before a letter outside ASCII, ~{} and ~- without an OLDPWD, --rcfile=&lt;(cmd), -x.y and -j$((n)) to a program, and here-document delimiters such as ! or {}.end. When a word of rm, mv, cp, git, find -delete, xargs rm and the like is found cut, the command is refused with status 2 instead of run. rg and grep -r search trees in parallel, open each file once and allocate far less; --no-index asks each file for its size and time instead of trusting the directory listing. v0.15.10: Path completion for embedding hosts, and which in a session. BashPathCompletion (public in PsBash.Core) completes the word under the caret as a path the way readline does: arguments, redirect targets and assignment values; ~ and relative paths; names with spaces escaped or kept in their quote; a / after a directory and a space after a file. which searches the shell's PATH, not the process's: after a venv's activate in a host whose sessions keep their own environment, and under env PATH=dir, which python named the python the host started with. v0.15.9: History search for line editors. Up and Down with text typed find the history entries that start with it, and Down past the newest match puts the typed text back. HistorySearch (prefix and reverse incremental search, smart case) and BashHistoryList (the variable the history builtin reads) are public in PsBash.Core, so an embedding terminal can share its history with history, fc and !! and search it the same way. v0.15.8: cd safety, speed and Windows text. A cd, pushd, popd or env -C into a directory the system refuses (no permission; on Windows a path over 258 characters) now fails and stays put, as in bash; it used to report success while relative names still meant the old directory, so a following rm or &gt; could hit the wrong files. bash -c, bash script.sh and #! scripts run inside the calling host instead of starting a launcher and a host each (PSBASH_NESTED=process restores the old way). The first command on Windows with no host running takes 0.9-1.3 s instead of about 2.1 s. Line tools (grep, sed, cut, read, mapfile) drop the CR of a CRLF line ending from stdin too, not only from a file operand. du takes every option of GNU du 9.4. Warnings name a system setting that ps-bash works around or that makes a command fail (long temp path, Windows symbolic links, Windows path limit); PSBASH_NO_WARN=1 or =&lt;id&gt; hides them. A long TMPDIR no longer starts extra hosts or stops every command. Strata 0.1.0-alpha.6: a stylesheet problem is a warning, not an error. v0.15.7: Speed, Strata and fixes. ls, find, stat, ps and the cp/mv/ln/tar same-file check read file facts in-process instead of starting a stat or getent process per entry (ls over 10,000 entries: about 11 s to 0.25 s on Linux; stat over 2,000 files: about 30 s to 0.44 s; ps aux: 1.9 s to 54 ms). stat follows GNU coreutils 9.4: stat -t prints 16 fields (it printed 14). Format-Styled, Show-Styled, gtui and avtui are built in, with Strata from nuget.org. On Linux and macOS a file name holding a backslash works in every command. On Windows, mv and cp of a file held open name the holding process over ssh too, and say "Device or resource busy". Ctrl+C at the prompt and during a foreground wait, an awk program with only BEGIN no longer reads stdin, and the docs site is rewritten. v0.15.6: Security and Windows fixes. A Windows batch file run by command word in the ps-bash shell (npm, npx) runs once with its status; v0.15.5 started it over until "call depth overflow" and reported 0. Importing the PsBash module in plain PowerShell (Invoke-BashSource, a sourced function running npm) starts a batch file with each argument literal too, without loading the transpiler before it is needed. An embedding session that holds secrets runs its background jobs in its own process, so a secret value never leaves the process that holds it. v0.15.5: Security fixes. A Windows batch file (.cmd/.bat: npm, npx, yarn, mvn) gets each argument as its literal text on every path that starts one (scripts, the interactive shell, less, command assist): &amp; | &lt; &gt; ^ %NAME% and an empty argument no longer act as cmd.exe syntax (CVE-2024-24576, BatBadBut); it runs through the system cmd.exe, never %ComSpec%, and an argument with a line break is refused. A bare command name never runs a program from the working directory (interactive shell, nohup), as in bash. On Linux and macOS ~/.psbash is 0700 and the history and frecency databases, the history file and the host log are 0600, as bash keeps ~/.bash_history. nohup no longer overwrites the OUT and ERR variables of the command it runs. v0.15.4: Embedding and fixes. An embedding host that runs several sessions in one process can lend a credential to ONE session (ShellSecrets.Register): $NAME, $env:NAME and printenv read it in that session only, a child program gets exactly the granted secrets (export grants nothing, NAME=v cmd grants it to that command, env -i gives it to nobody), and env, printenv, set, declare -p and Get-ChildItem Env: list it as NAME=‹secret›. ${a[@]:o:n} copies only the selected elements, parsed arithmetic is cached, the 100k loop-pass limit is gone (bash has none), and the host gives memory back after a command (400 small commands end at about 253 MB instead of 410 MB). A leading | (| cat, ! | cat) is a syntax error, as in bash. A socket-path override longer than sun_path is a clear error instead of a launcher crash. v0.15.3: Performance and embedding. A bash array that a script grows (a+=(x)) or writes by element (a[i]=v) is a persistent vector: append and element-write loops are linear instead of quadratic (40k appends: 14.5 s -&gt; 1.0 s; 40k element writes: 91 s -&gt; 1.9 s), ${#a[@]} no longer copies the array, and a subshell, function scope or background job still never sees another copy's writes. An embedding host can lend its terminal to the full-screen programs a session runs (vim, htop, less) instead of piping them. Older versions: https://github.com/standardbeagle/ps-bash/releases</S>
+      <Obj N="Dependencies" RefId="5">
+        <TNRef RefId="1" />
+        <LST />
+      </Obj>
+      <S N="RepositorySourceLocation">https://www.powershellgallery.com/api/v2</S>
+      <S N="Repository">PSGallery</S>
+      <S N="PackageManagementProvider">NuGet</S>
+      <Obj N="AdditionalMetadata" RefId="6">
+        <TN RefId="3">
+          <T>System.Management.Automation.PSCustomObject</T>
+          <T>System.Object</T>
+        </TN>
+        <MS>
+          <S N="copyright">(c) Andy Brummer. All rights reserved.</S>
+          <S N="description">Real bash commands for PowerShell with typed objects. 76 commands (ls, grep, sort, awk, sed, jq, find, ps, du, tar, etc.) that accept real bash flags and return structured PowerShell objects while producing identical text output. Pipeline bridge pattern preserves typed objects through grep, sort, head, tail.</S>
+          <S N="requireLicenseAcceptance">False</S>
+          <S N="releaseNotes">v0.15.15: Quoting as in bash. Quoted text beside a variable is text: "$x"$e with x='a[b]' was a pattern and gave the file ab, and '*'$e gave every file in the folder. With an earlier version quote the whole word: "$x$e". A quoted ~/x is a file of that name in the current folder, no longer in your home folder, and Temp:x is a file name, not /tmp/x (on Windows C:/x is still the drive). [ -f ./"$name" ], [ a'b'c = abc ] and case a'b'c in abc) work; they said no. Check your scripts: in [[ $x =~ \d ]] a backslash before a letter, digit or _ only quotes it, so \d is the letter d. Write [0-9], [[:space:]] or [[:alnum:]_] for \d, \s and \w. cat &lt; -n reads the file -n. The host log says when a host could not write the file by which ps-bash host list and kill find it. v0.15.14: Commands that worked in the wrong folder. Linux and macOS: after cd into a folder whose name holds a backslash (cd 'a\b'), most commands went by the folder before it, so rm, mv, cp, sed -i, find -delete, a program or a job there deleted or overwrote files of the same name in that folder; ls and cat read it (0.15.7 and 0.15.13 checked). They now work in a\b. With an earlier version use full paths in such a folder. pushd from such a folder is refused with status 1. All systems: when the folder a script stands in is removed or renamed, relative names now fail; they could mean files in another folder. A program started there can be refused with status 126. cd to a full path first. A name with a colon (a:b) is a file in the current folder. Windows: /tmp could be the root of the drive when TEMP was missing or empty, so rm -rf /tmp/x could remove C:\x; it now comes from TEMP, TMP or your account's own temporary folder, or is an error. With an earlier version never empty or unset TEMP. /tmp stays the same while a command runs, also after export TEMP=. mktemp and &lt;( ) use the caller's temporary folder, not that of whoever called the shared host before. ps-bash starts without TEMP, TMP and USERPROFILE. ~ is your own home folder or an error, never a folder below the current one. rm protects both the folder HOME names and the home folder of your account. A terminal that embeds ps-bash: history keeps listing new commands after ( ... ). v0.15.13: cd my\ dir, cd ./'my dir' and cd a"b" enter the folder. They stayed where they were with status 0 (in 0.15.7 too), so the next command worked in the wrong folder, and PowerShell ran the name as a command. In earlier versions quote the whole name: cd 'my dir'. cd never reports success any more without having moved: an empty target is an error, status 1. Without HOME (env -i, a service, a container) ~ was the home folder of whoever called the shared host before, or /, so rm -rf ~/x could remove another folder; it is your own again. If you use 0.15.10 or earlier, update, and set HOME until then. In a background job write the path in full: in 0.15.7 its ~ could be another caller's even with HOME set. A HOME or TMPDIR that does not exist no longer breaks the commands of later callers. 0.15.12 was never published; its changes are here. v0.15.12: On Windows, \\* no longer lists the root of the current drive. rm -rf $dir\\* with an empty dir got the name of everything there (since 0.14.3); a word that begins with a literal backslash now stays text, as in bash. On Linux and macOS words a script passes on reach a program unchanged: PowerShell expanded *, ? and a leading ~ once more in run-time arguments, so git rm -- "$@" with an argument * got the name of every file, and sudo rm -rf $dir\\* with an empty dir of everything in /. On Windows rm and mv refuse a drive root in every spelling. Known issues, also in earlier versions (the changelog has the safe ways to write each): "$f"$ext is still a pattern, a quoted ~/x is the home folder, rm -r of a link that cannot be removed empties its target, and line ends and binary data change on the way to a file. 0.15.11 was never published; its changes are here. One bash word is always one argument. {} glued to text was cut in two, so xargs -I{} rm -rf {}/build ran rm -rf x /build; find -exec cp {} {}.bak was cut the same way. Also kept whole: a no-break space in a name, "$dir" before a letter outside ASCII, ~{} and ~- without an OLDPWD, --rcfile=&lt;(cmd), -x.y and -j$((n)) to a program, and here-document delimiters such as ! or {}.end. When a word of rm, mv, cp, git, find -delete, xargs rm and the like is found cut, the command is refused with status 2 instead of run. rg and grep -r search trees in parallel, open each file once and allocate far less; --no-index asks each file for its size and time instead of trusting the directory listing. v0.15.10: Path completion for embedding hosts, and which in a session. BashPathCompletion (public in PsBash.Core) completes the word under the caret as a path the way readline does: arguments, redirect targets and assignment values; ~ and relative paths; names with spaces escaped or kept in their quote; a / after a directory and a space after a file. which searches the shell's PATH, not the process's: after a venv's activate in a host whose sessions keep their own environment, and under env PATH=dir, which python named the python the host started with. v0.15.9: History search for line editors. Up and Down with text typed find the history entries that start with it, and Down past the newest match puts the typed text back. HistorySearch (prefix and reverse incremental search, smart case) and BashHistoryList (the variable the history builtin reads) are public in PsBash.Core, so an embedding terminal can share its history with history, fc and !! and search it the same way. v0.15.8: cd safety, speed and Windows text. A cd, pushd, popd or env -C into a directory the system refuses (no permission; on Windows a path over 258 characters) now fails and stays put, as in bash; it used to report success while relative names still meant the old directory, so a following rm or &gt; could hit the wrong files. bash -c, bash script.sh and #! scripts run inside the calling host instead of starting a launcher and a host each (PSBASH_NESTED=process restores the old way). The first command on Windows with no host running takes 0.9-1.3 s instead of about 2.1 s. Line tools (grep, sed, cut, read, mapfile) drop the CR of a CRLF line ending from stdin too, not only from a file operand. du takes every option of GNU du 9.4. Warnings name a system setting that ps-bash works around or that makes a command fail (long temp path, Windows symbolic links, Windows path limit); PSBASH_NO_WARN=1 or =&lt;id&gt; hides them. A long TMPDIR no longer starts extra hosts or stops every command. Strata 0.1.0-alpha.6: a stylesheet problem is a warning, not an error. v0.15.7: Speed, Strata and fixes. ls, find, stat, ps and the cp/mv/ln/tar same-file check read file facts in-process instead of starting a stat or getent process per entry (ls over 10,000 entries: about 11 s to 0.25 s on Linux; stat over 2,000 files: about 30 s to 0.44 s; ps aux: 1.9 s to 54 ms). stat follows GNU coreutils 9.4: stat -t prints 16 fields (it printed 14). Format-Styled, Show-Styled, gtui and avtui are built in, with Strata from nuget.org. On Linux and macOS a file name holding a backslash works in every command. On Windows, mv and cp of a file held open name the holding process over ssh too, and say "Device or resource busy". Ctrl+C at the prompt and during a foreground wait, an awk program with only BEGIN no longer reads stdin, and the docs site is rewritten. v0.15.6: Security and Windows fixes. A Windows batch file run by command word in the ps-bash shell (npm, npx) runs once with its status; v0.15.5 started it over until "call depth overflow" and reported 0. Importing the PsBash module in plain PowerShell (Invoke-BashSource, a sourced function running npm) starts a batch file with each argument literal too, without loading the transpiler before it is needed. An embedding session that holds secrets runs its background jobs in its own process, so a secret value never leaves the process that holds it. v0.15.5: Security fixes. A Windows batch file (.cmd/.bat: npm, npx, yarn, mvn) gets each argument as its literal text on every path that starts one (scripts, the interactive shell, less, command assist): &amp; | &lt; &gt; ^ %NAME% and an empty argument no longer act as cmd.exe syntax (CVE-2024-24576, BatBadBut); it runs through the system cmd.exe, never %ComSpec%, and an argument with a line break is refused. A bare command name never runs a program from the working directory (interactive shell, nohup), as in bash. On Linux and macOS ~/.psbash is 0700 and the history and frecency databases, the history file and the host log are 0600, as bash keeps ~/.bash_history. nohup no longer overwrites the OUT and ERR variables of the command it runs. v0.15.4: Embedding and fixes. An embedding host that runs several sessions in one process can lend a credential to ONE session (ShellSecrets.Register): $NAME, $env:NAME and printenv read it in that session only, a child program gets exactly the granted secrets (export grants nothing, NAME=v cmd grants it to that command, env -i gives it to nobody), and env, printenv, set, declare -p and Get-ChildItem Env: list it as NAME=‹secret›. ${a[@]:o:n} copies only the selected elements, parsed arithmetic is cached, the 100k loop-pass limit is gone (bash has none), and the host gives memory back after a command (400 small commands end at about 253 MB instead of 410 MB). A leading | (| cat, ! | cat) is a syntax error, as in bash. A socket-path override longer than sun_path is a clear error instead of a launcher crash. v0.15.3: Performance and embedding. A bash array that a script grows (a+=(x)) or writes by element (a[i]=v) is a persistent vector: append and element-write loops are linear instead of quadratic (40k appends: 14.5 s -&gt; 1.0 s; 40k element writes: 91 s -&gt; 1.9 s), ${#a[@]} no longer copies the array, and a subshell, function scope or background job still never sees another copy's writes. An embedding host can lend its terminal to the full-screen programs a session runs (vim, htop, less) instead of piping them. Older versions: https://github.com/standardbeagle/ps-bash/releases</S>
+          <S N="isLatestVersion">True</S>
+          <S N="isAbsoluteLatestVersion">True</S>
+          <S N="versionDownloadCount">291</S>
+          <S N="downloadCount">759</S>
+          <S N="packageSize">2371463</S>
+          <S N="published">2026/12/25 19:52:47 +08:00</S>
+          <S N="created">2026/12/25 19:52:47 +08:00</S>
+          <S N="lastUpdated">2026/12/26 15:00:01 +08:00</S>
+          <S N="tags">bash linux cross-platform cli grep awk sed jq pipeline typed-objects powershell-module devops unix shell commands windows macos PSEdition_Core PSModule PSFunction_Compare-Version PSCommand_Compare-Version PSFunction_Complete-BashBgJob PSCommand_Complete-BashBgJob PSFunction_Complete-BashBgJobsAtExit PSCommand_Complete-BashBgJobsAtExit PSFunction_ConvertFrom-BashArgs PSCommand_ConvertFrom-BashArgs PSFunction_ConvertFrom-HumanNumeric PSCommand_ConvertFrom-HumanNumeric PSFunction_ConvertFrom-MonthName PSCommand_ConvertFrom-MonthName PSFunction_ConvertFrom-SimpleYaml PSCommand_ConvertFrom-SimpleYaml PSFunction_ConvertFrom-YamlValue PSCommand_ConvertFrom-YamlValue PSFunction_ConvertTo-BrowseRow PSCommand_ConvertTo-BrowseRow PSFunction_ConvertTo-JqJson PSCommand_ConvertTo-JqJson PSFunction_ConvertTo-PermissionString PSCommand_ConvertTo-PermissionString PSFunction_ConvertTo-SimpleYaml PSCommand_ConvertTo-SimpleYaml PSFunction_Disable-BashHookPrompt PSCommand_Disable-BashHookPrompt PSFunction_Emit-BashLine PSCommand_Emit-BashLine PSFunction_Enable-BashHookPrompt PSCommand_Enable-BashHookPrompt PSFunction_Expand-EscapeSequences PSCommand_Expand-EscapeSequences PSFunction_Find-JqBranchKeyword PSCommand_Find-JqBranchKeyword PSFunction_Find-JqKeyword PSCommand_Find-JqKeyword PSFunction_Find-JqTopLevelChar PSCommand_Find-JqTopLevelChar PSFunction_Find-JqTopLevelStr PSCommand_Find-JqTopLevelStr PSFunction_Format-BashDate PSCommand_Format-BashDate PSFunction_Format-BashSize PSCommand_Format-BashSize PSFunction_Format-LsGrid PSCommand_Format-LsGrid PSFunction_Format-LsLine PSCommand_Format-LsLine PSFunction_Get-BashFileInfo PSCommand_Get-BashFileInfo PSFunction_Get-BashItem PSCommand_Get-BashItem PSFunction_Test-BashPath PSCommand_Test-BashPath PSFunction_Get-BashTestItem PSCommand_Get-BashTestItem PSFunction_Get-BashJobCount PSCommand_Get-BashJobCount PSFunction_Get-BashLsProviderEntries PSCommand_Get-BashLsProviderEntries PSFunction_Get-BashPlatform PSCommand_Get-BashPlatform PSFunction_Get-BashText PSCommand_Get-BashText PSFunction_Get-BrowseDisplayProperties PSCommand_Get-BrowseDisplayProperties PSFunction_Get-BrowseTargetText PSCommand_Get-BrowseTargetText PSFunction_Get-JqMatchingBracket PSCommand_Get-JqMatchingBracket PSFunction_Get-LsDisplayName PSCommand_Get-LsDisplayName PSFunction_Get-LsEntryFromFsi PSCommand_Get-LsEntryFromFsi PSFunction_Get-LsEntryFromPsItem PSCommand_Get-LsEntryFromPsItem PSFunction_Initialize-BrowseAdapters PSCommand_Initialize-BrowseAdapters PSFunction_Invoke-BashBg PSCommand_Invoke-BashBg PSFunction_Invoke-BashFg PSCommand_Invoke-BashFg PSFunction_Invoke-BashJobs PSCommand_Invoke-BashJobs PSFunction_Invoke-BashSed PSCommand_Invoke-BashSed PSFunction_Invoke-BashGrep PSCommand_Invoke-BashGrep PSFunction_Invoke-BashWait PSCommand_Invoke-BashWait PSFunction_Invoke-BashBind PSCommand_Invoke-BashBind PSFunction_Invoke-BashCaller PSCommand_Invoke-BashCaller PSFunction_Invoke-BashDisown PSCommand_Invoke-BashDisown PSFunction_Invoke-BashEnable PSCommand_Invoke-BashEnable PSFunction_Invoke-BashLogout PSCommand_Invoke-BashLogout PSFunction_Invoke-BashSuspend PSCommand_Invoke-BashSuspend PSFunction_Invoke-BrowseAction PSCommand_Invoke-BrowseAction PSFunction_Invoke-BrowseCommand PSCommand_Invoke-BrowseCommand PSFunction_Invoke-BrowseInteractive PSCommand_Invoke-BrowseInteractive PSFunction_Invoke-JqFilter PSCommand_Invoke-JqFilter PSFunction_Invoke-JqIf PSCommand_Invoke-JqIf PSFunction_Invoke-JqRecurse PSCommand_Invoke-JqRecurse PSFunction_Invoke-JqSelect PSCommand_Invoke-JqSelect PSFunction_Invoke-ProcessSub PSCommand_Invoke-ProcessSub PSFunction_New-BashProcessSubPath PSCommand_New-BashProcessSubPath PSFunction_Invoke-ProcessSubPipeline PSCommand_Invoke-ProcessSubPipeline PSFunction_Invoke-ProcessSubString PSCommand_Invoke-ProcessSubString PSFunction_New-BashObject PSCommand_New-BashObject PSFunction_New-BrowseAction PSCommand_New-BrowseAction PSFunction_New-BrowseAdapter PSCommand_New-BrowseAdapter PSFunction_New-BrowseBinding PSCommand_New-BrowseBinding PSFunction_New-BrowseSafetyPreview PSCommand_New-BrowseSafetyPreview PSFunction_Register-BrowseAdapter PSCommand_Register-BrowseAdapter PSFunction_Get-BrowseAdapter PSCommand_Get-BrowseAdapter PSFunction_Unregister-BrowseAdapter PSCommand_Unregister-BrowseAdapter PSFunction_New-FlagDefs PSCommand_New-FlagDefs PSFunction_Open-BashFileReader PSCommand_Open-BashFileReader PSFunction_Read-BashFileBytes PSCommand_Read-BashFileBytes PSFunction_Read-BashFileLines PSCommand_Read-BashFileLines PSFunction_Read-BashFileRaw PSCommand_Read-BashFileRaw PSFunction_Read-BashFileStreaming PSCommand_Read-BashFileStreaming PSFunction_Register-BashCompletions PSCommand_Register-BashCompletions PSFunction_Register-BashLsProvider PSCommand_Register-BashLsProvider PSFunction_Remove-BashBgFinished PSCommand_Remove-BashBgFinished PSFunction_Remove-BashBgState PSCommand_Remove-BashBgState PSFunction_Resolve-BashCommand PSCommand_Resolve-BashCommand PSFunction_Resolve-BashGlob PSCommand_Resolve-BashGlob PSFunction_Resolve-BrowseAdapter PSCommand_Resolve-BrowseAdapter PSFunction_Resolve-JqDotPath PSCommand_Resolve-JqDotPath PSFunction_Resolve-JqStringInterpolation PSCommand_Resolve-JqStringInterpolation PSFunction_Set-BashDisplayProperty PSCommand_Set-BashDisplayProperty PSFunction_Set-BashErrorMode PSCommand_Set-BashErrorMode PSFunction_Show-BashHelp PSCommand_Show-BashHelp PSFunction_Split-JqComma PSCommand_Split-JqComma PSFunction_Split-JqPipe PSCommand_Split-JqPipe PSFunction_Stop-BashWithoutHome PSCommand_Stop-BashWithoutHome PSFunction_Stop-BashWithoutTmp PSCommand_Stop-BashWithoutTmp PSFunction_Test-BashHelpFlag PSCommand_Test-BashHelpFlag PSFunction_Test-BrowseCommandRequiresConfirmation PSCommand_Test-BrowseCommandRequiresConfirmation PSFunction_Write-BashBgSignalReport PSCommand_Write-BashBgSignalReport PSFunction_Write-BashError PSCommand_Write-BashError PSFunction_Write-BashFileRaw PSCommand_Write-BashFileRaw PSFunction_Write-BashFileText PSCommand_Write-BashFileText PSFunction_Write-BashHostStderr PSCommand_Write-BashHostStderr PSIncludes_Function</S>
+          <S N="developmentDependency">False</S>
+          <S N="updated">2026-12-26T15:00:01Z</S>
+          <S N="NormalizedVersion">0.15.15</S>
+          <S N="Authors">Andy Brummer</S>
+          <S N="IsPrerelease">false</S>
+          <S N="ItemType">Module</S>
+          <S N="FileList">PsBash.nuspec|BashFlagSpecs.json|Parlot.dll|PsBash.Cmdlets.dll|PsBash.Format.ps1xml|PsBash.Transpiler.dll|PsBash.psd1|PsBash.psm1|Spectre.Console.dll|Strata.Abstractions.dll|Strata.Adapters.PSObject.dll|Strata.Core.dll|Strata.Css.dll|Strata.Interaction.dll|Strata.Layout.Yoga.dll|Strata.Properties.Styling.dll|Strata.Render.Spectre.dll|System.Reactive.dll|Yoga.Net.dll</S>
+          <S N="GUID">a1b2c3d4-e5f6-7890-abcd-ef1234567890</S>
+          <S N="PowerShellVersion">7.4</S>
+          <S N="CompanyName">Unknown</S>
+        </MS>
+      </Obj>
+      <S N="InstalledLocation">C:\Users\admin\Documents\WORKSPACES\Test\_pwsh-alternatives\ps-bash\module\PsBash\0.15.15</S>
+    </MS>
+  </Obj>
+</Objs>

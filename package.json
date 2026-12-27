@@ -1,7 +1,7 @@
 {
-  "name": "dsh-zen-preset",
-  "version": "1.0.2",
-  "description": "Zen mode (禅模式) for DeepSeek Harness: an agent preset that carries no cross-turn context, with on-demand tools, an auto-created memory file, and searchable session history.",
+  "name": "dsh-zenith-mode",
+  "version": "1.5.0",
+  "description": "Zen模式 (dsh-zenith-mode) for DeepSeek Harness: an agent preset that carries no cross-turn context, reloads optional tools per turn on demand, auto-creates a memory file, offers searchable session history, and bundles a persistent Git Bash on Windows.",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -10,6 +10,10 @@
   },
   "files": [
     "index.js",
+    "portable-git.js",
+    "ps-bash.js",
+    "ps-bash-worker.ps1",
+    "vendor",
     "cordis.patch.yml",
     "locale",
     "icon.svg",
@@ -24,13 +28,13 @@
   },
   "license": "AGPL-3.0-or-later",
   "author": "Chaos-of-Nothingness",
-  "homepage": "https://github.com/Chaos-of-Nothingness/dsh-zen-preset#readme",
+  "homepage": "https://github.com/Chaos-of-Nothingness/dsh-zenith-mode#readme",
   "bugs": {
-    "url": "https://github.com/Chaos-of-Nothingness/dsh-zen-preset/issues"
+    "url": "https://github.com/Chaos-of-Nothingness/dsh-zenith-mode/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Chaos-of-Nothingness/dsh-zen-preset.git"
+    "url": "git+https://github.com/Chaos-of-Nothingness/dsh-zenith-mode.git"
   },
   "keywords": [
     "dsh-plugin",
