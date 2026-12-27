@@ -1,13 +1,14 @@
 # dsh-zenith-mode
 
-**Zen模式** —— 给 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）的一个 agent 预设：**跨回合不携带上下文，也不继承已装载的工具**。每一回合的模型请求只由一小段系统提示 + 本回合的消息组成；之前所有回合都被移出模型可见的 surface，但完整保留在只增不减的会话日志里。1.5.0 起，每回合都从常驻工具重新开始，需要什么就再 `load` 什么。
+**Zen模式** —— 给 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）的一个 agent 预设：**正常完成的回合之间不携带上下文，也不继承已装载的工具**。每一回合的模型请求只由一小段系统提示 + 本回合的消息组成；之前正常完成的回合都被移出模型可见的 surface，但完整保留在只增不减的会话日志里。1.5.0 起，每回合都从常驻工具重新开始，需要什么就再 `load` 什么。1.6.3 起，若上一回合意外中断（报错、取消、崩溃、token 上限等），模型可能还没来得及写记忆，因此其工作上下文会保留到后续成功接续，再在下一回合恢复正常折叠。
 
-包名与插件标识：**`dsh-zenith-mode`**；模式选择器显示：**Zen模式**。1.4.0 起由 `dsh-zen-preset` 更名；预设内部 id 仍为 `zen`，已有会话与旧日志无需迁移。1.6.0 起记忆文件按 DSH 会话隔离，1.6.1 起目录键去掉 `session-` 前缀并自动迁移 1.6.0 的前缀目录，1.6.2 起修复 system head 写入时机导致的会话日志损坏；旧版工作区共享记忆的处置见[记忆](#记忆)。
+包名与插件标识：**`dsh-zenith-mode`**；模式选择器显示：**Zen模式**。1.4.0 起由 `dsh-zen-preset` 更名；预设内部 id 仍为 `zen`，已有会话与旧日志无需迁移。1.6.0 起记忆文件按 DSH 会话隔离，1.6.1 起目录键去掉 `session-` 前缀并自动迁移 1.6.0 的前缀目录，1.6.2 起修复 system head 写入时机导致的会话日志损坏，1.6.3 起意外中断的未完成回合可以保留工作上下文接续；旧版工作区共享记忆的处置见[记忆](#记忆)。
 
 名字里的 *zen* 不是冥想计时器，而是「空」：极小的上下文底座、极简的默认工具面、按需装载其余能力。
 
 - 常驻上下文只有 **一段短 persona + 两个起手工具**：持久 `bash` 和 `tools`。Windows 的 `bash` 由随包 Git Bash 驱动；1.3.0 起 `pwsh` 不再是常驻工具，也不再挂载它的终端后端。1.3.3 起 persona 第三行为 `bash持久终端；tools查找工具。`。
 - 1.3.1 起，Zen模式不再把 DSH 的**空 `runtime-context` 清空提醒**（`Current runtime context: none…`）和 **`user-approval` 策略变更通知**送入模型。它们是 user-role 注入，不是系统提示词；非空 runtime 快照（例如 Timeline 维护检查点）仍保留。详见[系统注入与角色说明](docs/context-injections.md)。
+- **1.6.3 意外中断可接续**：旧版在新回合的 `agent/pre-step` 无条件折叠上一回合。若模型在写记忆前就因 502、取消、进程中断或 token 上限停下，重试时它既看不到原任务，也看不到已完成的工具进度。1.6.3 只在上一回合正常 `completed`（或新会话尚无上一回合）时折叠；`error`、`aborted`、`interrupted`、`max-tokens`、`blocked` 等未完成回合的 surface 会原样保留，连续失败也继续保留，直到后续某一回合正常完成，之后的下一个回合再恢复正常遗忘。详见[意外中断与接续](docs/interruption-recovery.md)。
 - **1.6.2 修复历史加载失败**：1.3.2–1.6.1 在 `agent/pre-step` 就追加规范化后的 `system/message`，但 DSH 此时尚未写入 `step/start`。运行时能接受，重新加载时却会被格式校验拒绝（`system/message does not match an open turn and step`）。1.6.2 保留 pre-step 的历史折叠，把 canonical system head 的写入移到 `step/start` 之后、DSH 提交 `systemUpdates()` 之前的 `agent/request` 阶段。已损坏日志的修复见[会话日志修复](docs/system-head-lifecycle.md)。
 - **1.3.2 修复旧会话的“幽灵提示词”**：DSH 更新 persona 时追加新的 `system/message`，旧 head 仍留在 surface；OpenAI 兼容适配器会把两者一起发送。实测旧 Work3 会话在 1.3.0 下仍收到 `pwsh使用命令`，推理中多次引用旧规则。从 1.3.2 起，Zen模式每回合把 system head 规范化为**当前唯一 persona**，并折叠后来追加的更新；非空历史日志仍保留。1.6.2 修正了这项规范化的写入时机。详见[旧会话提示词未更新报告](docs/stale-system-prompt.md)。
 - Windows 的 `bash` 是**真正的 GNU Bash**：插件自带官方 PortableGit，首次使用时复制到用户缓存，经 DSH 官方持久 Bash 工具运行；目录、导出变量、函数和后台作业跨调用保留。只需要一次 Windows/PowerShell 操作时，可从 Bash 调用 `powershell.exe -NoProfile -NonInteractive -Command …` 或已安装的 `pwsh.exe`；它不是常驻工具，状态不跨调用保留。职责与边界见 [Bash-only 1.3 报告](docs/bash-only.md)。
@@ -18,7 +19,7 @@
 
 ## 安装
 
-要求：DSH **0.3.0-rc.4**；Windows 为 x64（随包 Git Bash），Linux/macOS 使用系统 Bash。npm 包名为 **`dsh-zenith-mode`**，当前版本 **1.6.2**。
+要求：DSH **0.3.0-rc.4**；Windows 为 x64（随包 Git Bash），Linux/macOS 使用系统 Bash。npm 包名为 **`dsh-zenith-mode`**，当前版本 **1.6.3**。
 
 ### 通过 DSH CLI（npm）
 
@@ -88,7 +89,7 @@ bash持久终端；tools查找工具。
 | **常驻工具** | 持久 `bash`、`tools`。Windows 的 `bash` 来自随包 Git Bash；1.3.0 起没有常驻 `pwsh` |
 | **可装载工具** | 文件读写、文件搜索、web、todo、jobs、提问，以及五个会话历史工具（见下） |
 | **记忆文件** | `.zen/sessions/<session-uuid>/memory.md`：按 DSH 会话隔离；会话建立（或恢复）时自动创建，首次写入内容为 `暂无记忆`，从不覆盖已有内容 |
-| **历史折叠** | 每回合 `agent/pre-step` 的 `step === 1` 时，用一条空 `user/message` 的 `replace` 操作把上一回合起的消息移出 surface，并记一条 `compaction/prune`（含被遮蔽的 seq 列表与 token 数） |
+| **历史折叠** | 每回合 `agent/pre-step` 的 `step === 1`：仅当上一回合正常 `completed`（或尚无上一回合）时，用一条空 `user/message` 的 `replace` 操作把上一回合起的消息移出 surface，并记一条 `compaction/prune`（含被遮蔽的 seq 列表与 token 数）。上一回合若为 `error` / `aborted` / `interrupted` / `max-tokens` / `blocked` 等未完成状态，则保留其 surface，连续失败也继续保留；后续某回合成功完成后，再下一个回合恢复折叠 |
 | **system head 规范化** | 每回合 `step === 1`：pre-step 只做折叠并保存该 step 的 `modelSelection`；`step/start` 之后在 `agent/request` 用当前唯一 persona 的干净 `system/message` 替换受保护 head。DSH 自己的 `systemUpdates()` 随后看到无差异；新会话的首个 head 仍由 DSH 写入 |
 
 ## 工具按需装载
@@ -112,6 +113,8 @@ bash持久终端；tools查找工具。
 
 同回合的 `load` / `unload` 语义不变：只改当前回合的集合，从下一步的工具捕获开始生效；已捕获的当前步不会被中途改写。`tools search` 的 `[loaded]` / `[not loaded]` 也按当前回合显示，搜索池仍是完整工具池，因此上一回合装载过的工具在新回合会回到 `[not loaded]`，仍可直接重新 `load`。工具定义和注册始终留在 DSH 中，重置的只是每个 agent 的可见集合；持久 `bash` 的进程、目录、变量和后台作业不属于工具装载状态，仍按 Bash 自身契约在调用间保留。
 
+**中断接续时保留的是对话上下文，不改变每回合的工具重置。** 1.6.3 在上一回合非正常结束后保留原请求、模型已做的工具调用及结果，但接续回合的第一次工具捕获仍从 `bash`、`tools` 与 `pinned` 开始。例如中断前用了 `read` / `web_search`，模型能在保留的历史里看到这些进度；接续时可先 `tools load` 再继续使用。持久 Bash 的进程与状态仍按自身生命周期保留。这样错误恢复不依赖“上一回合碰巧装载了哪些工具”，进程崩溃重启后的接续也遵循同一工具规则。
+
 实现上，遮蔽不是 `ctx.tools.restrict()`：那个 API 对「查看作用域自己注册的工具」永远豁免（`dsh-cua` 的 `cua_run_code` 就借此绕过，一度占了 1.3K 工具 token）。Zen模式改为在 agent 自己的 scope 上安装一个**过滤 root registry**（`setRoot`），只放行 `pinned ∪ loaded`，因此连 agent 自身 scope 的注册也逃不掉。过滤谓词读取 `loadedOf` 的当前集合：`load` / `unload` 换集合，`turn/start` 换成一个新的空集合；root 不必每回合重装。
 
 ## 会话历史工具
@@ -131,7 +134,7 @@ bash持久终端；tools查找工具。
 - 只能读 `cwd` 与调用方相同的会话（workspace-scoped）
 - `query` 必填，不能空串枚举；按 seq/type 过滤也仍需提供查询词
 - 一次读一条事件，没有「导出整段 transcript」的现成工具
-- 想把内容带回当前上下文，只能由模型自己写摘要；Zen模式每回合仍会折叠，长期保存请写进记忆文件
+- 想把内容带回当前上下文，只能由模型自己写摘要；正常完成的回合仍会被折叠，长期保存请写进记忆文件。1.6.3 的例外是上一回合未正常完成：其工作 surface 会保留到成功接续，不会丢给模型一段空白上下文
 
 ## 记忆
 
@@ -151,7 +154,7 @@ bash持久终端；tools查找工具。
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `memoryPath` | `.zen/sessions/{{session_id}}/memory.md` | 会话专属记忆文件模板，相对会话工作目录；`{{session_id}}` 替换为当前会话键。不含占位符的旧路径会自动插入 `.<session-key>`，不会共享 |
-| `truncate` | `true` | 是否每回合折叠历史。`false` 时保留普通历史，`tools` 与记忆指针仍在 |
+| `truncate` | `true` | 是否在回合边界折叠历史。`false` 时始终保留普通历史；`true` 时也只在上一回合正常 `completed` 后折叠，意外中断的未完成上下文会保留到成功接续。两种设置下 `tools` 与记忆指针都仍在 |
 | `pinned` | `[]` | 永远不被遮蔽、`search` 也不列出的工具名（在 `tools`、`bash` 之外追加）；不受每回合重置影响 |
 | `psBash.enabled` | `false`（Windows 补丁默认） | 1.1 的实验性 ps-bash 后备开关。1.2 起 Windows `bash` 默认由随包 Git Bash 提供；不要同时启用，二者会注册同名工具 |
 | `psBash.timeoutMs` | `300000` | 仅后备 ps-bash 使用：单条命令超时后回收 worker |
@@ -203,6 +206,13 @@ Windows 的 `bash` 是**真正的 GNU Bash**，由 DSH 自带的持久 Bash 工�
 - **许可**：Git for Windows 及各组件保留自己的 GPL/LGPL 等许可，不因插件是 AGPL 而改变；详见 [PROVENANCE.md](vendor/portablegit/PROVENANCE.md)。1.1 的 ps-bash 代码与报告保留在 [docs/ps-bash.md](docs/ps-bash.md)，默认已关闭。
 
 ## 实测
+
+### 1.6.3：意外中断后的上下文接续
+
+- 实际中断会话只读核对：某 Zen 会话的 turn 9 从 `17:58:48Z` 持续到 `19:02:30Z`，共 74 个 step、89 次 `bash` 调用，最后在第 74 步请求时收到 `SERVER/502` 并以 `turn/end error` 结束；该会话记忆文件的最后修改时间为 `17:48:54Z`，早于本回合开始，说明模型确实没来得及更新记忆。旧 1.6.2 的下一次 `agent/pre-step` 会无条件折叠这整个未完成回合。
+- 新回归 `scripts/interruption-resume-test.cjs`：真实 DSH SessionStore/Session、SystemPrompt、JSONL-zstd persistence 下验证 `error(502)`、`aborted`、`interrupted`、`max-tokens`、`blocked`，以及连续两次 502。每种情况下一次尝试都保留原任务与进度、不产生 `compaction/prune`；恢复回合正常完成后，下一回合才执行原折叠并把中断期间的全部消息列入 `shadowedSeqs`；全部日志由全新真实 DSH 服务图重开通过。用修复前 1.6.2 代码运行该回归会在“中断回合不得被折叠”断言处失败。
+- 对实际受影响日志的临时副本运行新插件：恢复前 surface 为 166 个节点；新回合 `pre-step` 添加 0 条事件、节点仍为 166；随后请求正常进入，系统 head 无需重写，DSH `systemUpdates(false)` 返回 0 条。真实日志本身未被该探针修改。
+- 原有 smoke、system-head 生命周期、memory 12 项、turn-tools 8 项、search、shield、PortableGit 27/27、语法与打包检查继续通过。
 
 ### 1.6.2：修复 system head 写入时机与会话日志损坏
 
@@ -291,6 +301,7 @@ Windows 的 ConPTY 在新建 pwsh 会话时偶尔会吞掉写入的第一个字�
 $env:DSH_INSTALL_DIR = "C:\...\resources\app.asar\dsh\node_modules\@deepseek-ai\dsh"
 & "C:\...\DeepSeek Harness.exe" scripts\smoke.cjs        # 最小冒烟、pre-step/request 分工与 lean bash schema 断言
 & "C:\...\DeepSeek Harness.exe" scripts\system-head-lifecycle-test.cjs # 真实 DSH Session/persistence 的 system head 生命周期与重载回归
+& "C:\...\DeepSeek Harness.exe" scripts\interruption-resume-test.cjs # 真实 DSH 下验证 502/取消/中断/上限/blocked 后保留上下文、恢复后再折叠
 & "C:\...\DeepSeek Harness.exe" scripts\repair-system-head-log.cjs <log> # 只读检查旧版损坏日志；--apply --backup-dir <dir> 才写入
 & "C:\...\DeepSeek Harness.exe" scripts\preview-request.cjs  # 预览渲染后的系统提示词与工具
 & "C:\...\DeepSeek Harness.exe" scripts\turn-tools-test.mjs # 每回合工具重置与 ToolStep.capture 回归
@@ -316,7 +327,8 @@ node scripts\psbash-test.mjs                             # 1.1 ps-bash 后备回
 | `locale/` | 插件管理器的标题、描述、详情页 |
 | `icon.svg` | 圆相（Ensō）图标 |
 | `docs/system-head-lifecycle.md` | 1.6.2 system head 写入时机根因、真实 DSH 回归、旧日志修复算法与本地事故验证 |
-| `scripts/` | 冒烟、请求预览、每回合工具生命周期、system head 生命周期、每会话记忆隔离、垫片、搜索相关性及 PortableGit 测试；其中仅 `repair-system-head-log.cjs` 随 npm 包发布用于修复旧日志，其余测试脚本只在仓库里 |
+| `docs/interruption-recovery.md` | 1.6.3 意外中断时为何保留工作上下文、成功接续后的折叠时机、实际 502 会话证据与回归 |
+| `scripts/` | 冒烟、请求预览、每回合工具生命周期、system head 生命周期、中断接续、每会话记忆隔离、垫片、搜索相关性及 PortableGit 测试；其中仅 `repair-system-head-log.cjs` 随 npm 包发布用于修复旧日志，其余测试脚本只在仓库里 |
 | `LICENSE` | AGPL-3.0-or-later；随包 Git for Windows 及其他组件保留各自许可，见 `vendor/portablegit/PROVENANCE.md` |
 
 ## 许可证

@@ -5,7 +5,7 @@ mode picker as **Zen模式**; the shipped `minimal` preset already uses 极简�
 
 ## What it actually does
 
-`dsh-agent-loop` derives every model request from the session's **message surface** — an ordered list of the events currently visible to the model. Zen mode collapses that surface on the first step of every turn, so each request carries:
+`dsh-agent-loop` derives every model request from the session's **message surface** — an ordered list of the events currently visible to the model. On the first step of a turn that follows a normally completed turn (or on a fresh session), Zen mode collapses that surface, so each request carries:
 
 - one short system prompt,
 - this turn's user message,
@@ -84,7 +84,7 @@ Because the persona runs with `complete: true`, it is the only system section th
 | Field | Default | Meaning |
 |---|---|---|
 | `memoryPath` | `.zen/sessions/{{session_id}}/memory.md` | Per-session memory file template, relative to the session working directory. `{{session_id}}` expands to the safe canonical key (`session-` prefix removed); legacy paths without the token get `.<session-key>` inserted before the extension and are never shared. |
-| `truncate` | `true` | Collapse the surface each turn. `false` keeps ordinary history while leaving the `tools` tool and memory pointer in place. |
+| `truncate` | `true` | Collapse the surface after normally completed turns. A non-completed previous turn (`error`, `aborted`, `interrupted`, `max-tokens`, `blocked`, or any other non-`completed` outcome) keeps its working surface until a later turn completes; `false` always keeps ordinary history. The `tools` tool and memory pointer stay in either mode. |
 | `pinned` | `[]` | Tool names the model may never unload and `search` never lists. Pinned tools also survive the per-turn reset. |
 | `psBash.enabled` | `false` in the shipped Windows patch | Dormant experimental 1.1 fallback. Since 1.2.0 Windows `bash` comes from the bundled Git Bash; enabling ps-bash at the same time would register a second `bash` tool. |
 | `psBash.timeoutMs` | `300000` | Only for the dormant ps-bash fallback: deadline for one command; a timeout retires that agent's worker. |
@@ -162,7 +162,7 @@ PowerShell ignores leading whitespace, so an intact send behaves exactly as befo
 ## Known limits
 
 - **No cross-turn KV cache reuse.** Every turn rewrites the request prefix, so the provider re-reads what it already had. Zen mode trades cache for a small context; it will not be cheaper per token on a long conversation with a lot of shared prefix.
-- **A turn only sees itself, and memory belongs to one session.** A tool result the model wants in a later turn has to be written to that session's memory file. A different session in the same workspace gets a different file and cannot see it through its memory pointer. The whole design, not a bug to work around. Since 1.5.0 optional tool loading follows the same rule: nothing loaded in an earlier turn carries over, so the model calls `tools` again when a later turn needs it. That reload costs a step and the loaded tool's schema; the trade keeps every turn starting from the same minimal surface.
+- **A normally completed turn only sees itself, and memory belongs to one session.** A tool result the model wants in a later turn has to be written to that session's memory file. A different session in the same workspace gets a different file and cannot see it through its memory pointer. Since 1.5.0 optional tool loading follows the same rule: nothing loaded in an earlier turn carries over, so the model calls `tools` again when a later turn needs it. The reload costs a step and the loaded tool's schema; the trade keeps every turn starting from the same minimal surface. Since 1.6.3 an unexpected interruption is the deliberate exception: if the previous turn did not complete, its working surface is retained until a later turn completes, because the model may not have saved progress to memory yet. Tool loading still resets on every new turn; see [interruption-recovery.md](interruption-recovery.md).
 - **The collapse needs a clean cut.** It walks the range backwards until every tool-call/result pair falls entirely inside it, so a turn that ends mid-call keeps a little more history than usual.
 - **Bash-only is not a PowerShell capability superset.** Since 1.3.0 there is no resident pwsh tool. COM/.NET/registry/service/CIM work must be invoked as a one-shot `powershell.exe` or `pwsh.exe` child from Bash and converted to text/JSON; state does not survive across tool calls. See [bash-only.md](bash-only.md).
 - **Windows Bash is real Bash on MSYS, not Linux.** The bundled Git Bash removes the ps-bash language gaps and brings GNU tools, at the cost of a 169 MiB compressed / 427 MiB unpacked plugin, a one-time cache copy, and MSYS differences such as `/c/...` paths and text-mode `sed` converting CRLF. `jq` is not bundled. Tool output is text through DSH's terminal sanitizer; use files/base64 for arbitrary binary stdout. See [git-bash.md](git-bash.md) for the 1.2 measurements and limits.

@@ -10,10 +10,15 @@
  *  1. Per-turn collapse. `dsh-agent-loop` derives every model request from the
  *     session's message surface, so making the model forget is a matter of
  *     making that surface hold nothing. On the first `agent/pre-step` of a turn
- *     the turn is already open and this turn's messages are not queued yet, so
- *     one `surfaceOp: replace` over the history (minus the protected system
- *     head) leaves exactly "system prompt + this turn". The append-only log is
- *     untouched: fork, resume, replay, and the human transcript keep everything.
+ *     whose previous turn completed (or on a fresh session), the turn is
+ *     already open and this turn's messages are not queued yet, so one
+ *     `surfaceOp: replace` over the history (minus the protected system head)
+ *     leaves exactly "system prompt + this turn". A previous turn that ended in
+ *     error/abort/crash/token ceiling/blocked is deliberately NOT forgotten:
+ *     the model may not have updated its memory yet, so its working surface is
+ *     retained for the continuation attempt and collapsed only after a later
+ *     turn completes. The append-only log is untouched either way: fork,
+ *     resume, replay, and the human transcript keep everything.
  *
  *  2. A `tools` tool — one tool, one `mode` argument (`search`, `load`,
  *     `unload`) over every tool this preset mounts. Everything except the
@@ -1175,6 +1180,34 @@ export async function apply(ctx, config) {
   /** Last turn whose history this plugin already collapsed, per session. */
   const collapsedThrough = new WeakMap()
 
+  /**
+   * Only a normally completed previous turn may be forgotten at the next turn
+   * boundary. If the model was interrupted by an error (for example a 502),
+   * cancellation, a crash, the token ceiling, a rejected step, or any other
+   * non-completed outcome, it may not have written the memory file yet.
+   * Collapsing then would hide the original request and every tool result from
+   * the retry. Keep that surface intact until a later turn completes; the next
+   * turn after that success performs the usual collapse.
+   *
+   * At this point the current `turn/start` is already in the log, so the most
+   * recent `turn/end` walking backwards is the previous turn's outcome.
+   */
+  const previousTurnCompleted = (session, turn) => {
+    if (!Number.isSafeInteger(turn) || turn <= 1) return true
+    if (!Number.isSafeInteger(session?.seq) || typeof session.eventAt !== 'function') return false
+    for (let seq = session.seq - 1; seq >= 0; seq -= 1) {
+      let event
+      try {
+        event = session.eventAt(seq)
+      } catch {
+        return false
+      }
+      if (event?.type !== 'turn/end') continue
+      return event.data?.turn === turn - 1 && event.data?.reason?.kind === 'completed'
+    }
+    return false
+  }
+
   /** Price one shadowed node the way `dsh-token-meter` does. */
   const priceOf = (session, seq) => {
     let message
@@ -1485,7 +1518,7 @@ export async function apply(ctx, config) {
       // `agent/created` can arrive before the working directory is known; by
       // the first step it is, and this also covers agents resumed from disk.
       ensureMemoryFile(agent?.session)
-      if (truncate) {
+      if (truncate && previousTurnCompleted(agent?.session, turn)) {
         try {
           await collapse(agent, turn)
         } catch (error) {

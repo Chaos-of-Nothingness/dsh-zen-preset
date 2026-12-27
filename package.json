@@ -1,6 +1,6 @@
 {
   "name": "dsh-zenith-mode",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "description": "Zen模式 (dsh-zenith-mode) for DeepSeek Harness: an agent preset that carries no cross-turn context, reloads optional tools per turn on demand, keeps an auto-created memory file per session, offers searchable session history, and bundles a persistent Git Bash on Windows.",
   "type": "module",
   "exports": {
