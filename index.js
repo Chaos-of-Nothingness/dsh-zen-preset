@@ -31,15 +31,18 @@
  * `complete: true`, so exactly one system section survives, and it names the
  * file through `{{zen_memory_path}}`. Memory is scoped to one DSH session:
  * `memoryPath` is a workspace-relative template and its default resolves to
- * `.zen/sessions/<session-id>/memory.md`. The plugin creates that file together
+ * `.zen/sessions/<session-uuid>/memory.md` (the `session-` prefix of DSH's id
+ * is removed from the directory key). The plugin creates that file together
  * with its directory the first time an agent of this mode is announced — a
  * fresh file holds the marker `暂无记忆` — so the pointer never has to point at
  * a missing path; the model reads and writes it with the terminal. A legacy
  * workspace-shared `.zen/memory.md` is left untouched and is never copied into
- * another session automatically.
+ * another session automatically. A prefixed 1.6.0 session directory
+ * `.zen/sessions/session-<uuid>/` is renamed to the canonical unprefixed one
+ * on first use, preserving its memory.
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -97,12 +100,16 @@ export const inject = []
 const MODES = ['search', 'load', 'unload']
 /**
  * Workspace-relative memory-file template. `{{session_id}}` is replaced by a
- * safe encoding of the DSH Session id, so two sessions in the same workspace
- * never share a memory file. Config paths without the token are treated as
- * legacy templates and get `.<session-id>` inserted before the extension.
+ * safe key derived from the DSH Session id (`session-` is stripped), so two
+ * sessions in the same workspace never share a memory file. Config paths
+ * without the token are treated as legacy templates and get `.<session-key>`
+ * inserted before the extension.
  */
 const DEFAULT_MEMORY_PATH = '.zen/sessions/{{session_id}}/memory.md'
 const SESSION_ID_TOKEN = /\{\{\s*session_id\s*\}\}/g
+const SESSION_PREFIX = 'session-'
+const SAFE_SESSION_KEY = /^[a-z0-9][a-z0-9_-]*$/
+const RESERVED_SESSION_KEY = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/
 /** Content of a freshly created memory file: a marker, not an empty document. */
 const EMPTY_MEMORY_NOTE = '暂无记忆'
 /** How many ranked results a non-empty query shows (most relevant first). */
@@ -718,19 +725,41 @@ export async function apply(ctx, config) {
   // ── memory pointer ────────────────────────────────────────────────────────
 
   /**
-   * A single safe, case-insensitive path component for one DSH Session. Real
-   * session ids (`session-<uuid>` or `<uuid>`) pass through unchanged; anything
-   * with uppercase letters, separators, trailing dots, a Windows device name or
-   * other unusual characters is reversibly lowercase-hex-encoded behind a fixed
-   * prefix. Hex has no upper/lower collisions on case-insensitive filesystems,
-   * so every memory path stays inside this workspace's memory tree and distinct.
+   * A single safe, case-insensitive path component for one DSH Session. DSH
+   * ids have the form `session-<uuid>`; the leading `session-` is removed so
+   * the directory is simply `<uuid>`. Plain `<uuid>` ids already have that
+   * canonical shape. Anything else with uppercase letters, separators, trailing
+   * dots, a Windows device name or other unusual characters is reversibly
+   * lowercase-hex-encoded behind a fixed prefix. Hex has no upper/lower
+   * collisions on case-insensitive filesystems.
    */
   const memorySessionKey = (session) => {
     const id = session?.id ?? session?.header?.id
     if (typeof id !== 'string' || id.length === 0) return undefined
-    const reserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(id)
-    if (/^[a-z0-9][a-z0-9_-]*$/.test(id) && !reserved) return id
+    const unprefixed = id.startsWith(SESSION_PREFIX) ? id.slice(SESSION_PREFIX.length) : id
+    if (SAFE_SESSION_KEY.test(unprefixed) && !RESERVED_SESSION_KEY.test(unprefixed)) return unprefixed
     return `encoded-${Buffer.from(id, 'utf8').toString('hex')}`
+  }
+
+  /**
+   * The key 1.6.0 used before the prefix was removed. Only the original
+   * `session-<safe>` form had a separate prefixed directory, and only that
+   * form needs a compatibility move. Unusual ids were already hex-encoded.
+   */
+  const prefixedSessionKey = (session) => {
+    const id = session?.id ?? session?.header?.id
+    if (typeof id !== 'string' || !id.startsWith(SESSION_PREFIX)) return undefined
+    if (!SAFE_SESSION_KEY.test(id) || RESERVED_SESSION_KEY.test(id)) return undefined
+    return id === memorySessionKey(session) ? undefined : id
+  }
+
+  const formatMemoryPath = (key) => {
+    const expanded = memoryPathTemplate.replace(SESSION_ID_TOKEN, key)
+    if (expanded !== memoryPathTemplate) return expanded
+    const extension = path.extname(memoryPathTemplate)
+    return extension.length > 0
+      ? `${memoryPathTemplate.slice(0, -extension.length)}.${key}${extension}`
+      : `${memoryPathTemplate}.${key}.md`
   }
 
   /**
@@ -742,26 +771,55 @@ export async function apply(ctx, config) {
    */
   const memoryRelativePath = (session) => {
     const key = memorySessionKey(session)
-    if (key === undefined) return undefined
-    const expanded = memoryPathTemplate.replace(SESSION_ID_TOKEN, key)
-    if (expanded !== memoryPathTemplate) return expanded
-    const extension = path.extname(memoryPathTemplate)
-    return extension.length > 0
-      ? `${memoryPathTemplate.slice(0, -extension.length)}.${key}${extension}`
-      : `${memoryPathTemplate}.${key}.md`
+    return key === undefined ? undefined : formatMemoryPath(key)
   }
 
   const memoryTargetFor = (session) => {
     const relative = memoryRelativePath(session)
     if (relative === undefined) return undefined
+    const oldKey = prefixedSessionKey(session)
+    const legacyRelative = oldKey === undefined ? undefined : formatMemoryPath(oldKey)
     let cwd
     try {
       cwd = ctx.get('workingDirectory')?.get(session)
     } catch {
       cwd = undefined
     }
-    if (typeof cwd !== 'string' || cwd.length === 0) return { relative, absolute: undefined }
-    return { relative, absolute: path.resolve(cwd, relative) }
+    if (typeof cwd !== 'string' || cwd.length === 0) return { relative, absolute: undefined, legacyAbsolute: undefined }
+    return {
+      relative,
+      absolute: path.resolve(cwd, relative),
+      legacyAbsolute: legacyRelative === undefined ? undefined : path.resolve(cwd, legacyRelative),
+    }
+  }
+
+  /**
+   * 1.6.0 created `.zen/sessions/session-<uuid>/memory.md`; 1.6.1 uses the
+   * canonical `.zen/sessions/<uuid>/memory.md`. On first use, move the old
+   * directory (or, for a custom template, the old file) only when the new
+   * path is still absent. If both exist, the canonical file wins and the old
+   * one is left untouched; nothing is ever overwritten.
+   */
+  const migratePrefixedMemory = (session, target) => {
+    const legacy = memoryTargetFor(session)?.legacyAbsolute
+    if (legacy === undefined || legacy === target) return
+    try {
+      if (existsSync(target) || !existsSync(legacy)) return
+      const legacyDir = path.dirname(legacy)
+      const targetDir = path.dirname(target)
+      if (legacyDir !== targetDir && !existsSync(targetDir)) {
+        try {
+          renameSync(legacyDir, targetDir)
+          return
+        } catch {
+          /* Fall back to moving only the memory file below. */
+        }
+      }
+      mkdirSync(targetDir, { recursive: true })
+      renameSync(legacy, target)
+    } catch (error) {
+      ctx.logger?.warn?.('zenith-mode: could not migrate prefixed memory %s -> %s: %s', legacy, target, String(error))
+    }
   }
 
   const memoryPathFor = (session) => {
@@ -779,13 +837,15 @@ export async function apply(ctx, config) {
    * file is never touched — the exclusive create (`wx`) also makes a
    * concurrent creator harmless, and a directory that already exists is fine.
    * Only this session's path is touched; a legacy `.zen/memory.md` is not
-   * consulted. Failure is logged and never thrown: an unwritable memory path
-   * must not break the mode.
+   * consulted. A 1.6.0 prefixed directory is migrated to the canonical name
+   * first, without overwriting an existing target. Failure is logged and never
+   * thrown: an unwritable memory path must not break the mode.
    */
   const ensureMemoryFile = (session) => {
     if (session === undefined || session === null) return
     const target = memoryTargetFor(session)?.absolute
     if (target === undefined) return
+    migratePrefixedMemory(session, target)
     try {
       mkdirSync(path.dirname(target), { recursive: true })
       writeFileSync(target, EMPTY_MEMORY_NOTE, { flag: 'wx' })

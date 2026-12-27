@@ -2,7 +2,7 @@
 
 **Zen模式** —— 给 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）的一个 agent 预设：**跨回合不携带上下文，也不继承已装载的工具**。每一回合的模型请求只由一小段系统提示 + 本回合的消息组成；之前所有回合都被移出模型可见的 surface，但完整保留在只增不减的会话日志里。1.5.0 起，每回合都从常驻工具重新开始，需要什么就再 `load` 什么。
 
-包名与插件标识：**`dsh-zenith-mode`**；模式选择器显示：**Zen模式**。1.4.0 起由 `dsh-zen-preset` 更名；预设内部 id 仍为 `zen`，已有会话与旧日志无需迁移。1.6.0 起记忆文件按 DSH 会话隔离，旧版工作区共享记忆的处置见[记忆](#记忆)。
+包名与插件标识：**`dsh-zenith-mode`**；模式选择器显示：**Zen模式**。1.4.0 起由 `dsh-zen-preset` 更名；预设内部 id 仍为 `zen`，已有会话与旧日志无需迁移。1.6.0 起记忆文件按 DSH 会话隔离，1.6.1 起目录键去掉 `session-` 前缀并自动迁移 1.6.0 的前缀目录；旧版工作区共享记忆的处置见[记忆](#记忆)。
 
 名字里的 *zen* 不是冥想计时器，而是「空」：极小的上下文底座、极简的默认工具面、按需装载其余能力。
 
@@ -11,13 +11,13 @@
 - **1.3.2 修复旧会话的“幽灵提示词”**：DSH 更新 persona 时追加新的 `system/message`，旧 head 仍留在 surface；OpenAI 兼容适配器会把两者一起发送。实测旧 Work3 会话在 1.3.0 下仍收到 `pwsh使用命令`，推理中多次引用旧规则。1.3.2 在每回合把 system head 规范化为**当前唯一 persona**，并折叠后来追加的更新；非空历史日志仍保留。详见[旧会话提示词未更新报告](docs/stale-system-prompt.md)。
 - Windows 的 `bash` 是**真正的 GNU Bash**：插件自带官方 PortableGit，首次使用时复制到用户缓存，经 DSH 官方持久 Bash 工具运行；目录、导出变量、函数和后台作业跨调用保留。只需要一次 Windows/PowerShell 操作时，可从 Bash 调用 `powershell.exe -NoProfile -NonInteractive -Command …` 或已安装的 `pwsh.exe`；它不是常驻工具，状态不跨调用保留。职责与边界见 [Bash-only 1.3 报告](docs/bash-only.md)。
 - 其余 40+ 个工具默认**不可见**，由 `tools` 按需 `search` / `load` / `unload`；已装载的工具**只在当前回合有效**，下一回合自动收起，需要时重新 `load`
-- 每个 DSH 会话都有独立的工作区记忆文件 `.zen/sessions/<session-id>/memory.md`，自动创建，是跨回合唯一的记忆载体（工具装载状态不会写进记忆）
+- 每个 DSH 会话都有独立的工作区记忆文件 `.zen/sessions/<session-uuid>/memory.md`，自动创建，是跨回合唯一的记忆载体（工具装载状态不会写进记忆）
 - 会话日志可检索：内置 `session_search` 等五个会话历史工具（默认隐藏，按需加载）
 - 历史没有被删除：fork、replay、导出、以及会话历史检索都还能看到它
 
 ## 安装
 
-要求：DSH **0.3.0-rc.4**；Windows 为 x64（随包 Git Bash），Linux/macOS 使用系统 Bash。npm 包名为 **`dsh-zenith-mode`**，当前版本 **1.6.0**。
+要求：DSH **0.3.0-rc.4**；Windows 为 x64（随包 Git Bash），Linux/macOS 使用系统 Bash。npm 包名为 **`dsh-zenith-mode`**，当前版本 **1.6.1**。
 
 ### 通过 DSH CLI（npm）
 
@@ -66,7 +66,7 @@ git clone https://github.com/Chaos-of-Nothingness/dsh-zenith-mode.git
 { "mode": "search" }                                  // 不给 query：列出全部可装载工具
 ```
 
-4. 发第二条消息——上一回合的对话已经不在模型的上下文里，上一回合装载的工具也已收起；要用图片读取等能力，在新回合重新 `load`。要留下来的东西写进本会话的 `.zen/sessions/<session-id>/memory.md`。
+4. 发第二条消息——上一回合的对话已经不在模型的上下文里，上一回合装载的工具也已收起；要用图片读取等能力，在新回合重新 `load`。要留下来的东西写进本会话的 `.zen/sessions/<session-uuid>/memory.md`。
 
 ## 它长什么样
 
@@ -78,7 +78,7 @@ git clone https://github.com/Chaos-of-Nothingness/dsh-zenith-mode.git
 bash持久终端；tools查找工具。
 ```
 
-`{{zen_memory_path}}` 会按每个会话渲染成 `<会话工作目录>/.zen/sessions/<session-id>/memory.md` 的绝对路径。不同会话即使共享同一个工作目录，记忆文件也互不相同。
+`{{zen_memory_path}}` 会按每个会话渲染成 `<会话工作目录>/.zen/sessions/<session-uuid>/memory.md` 的绝对路径。不同会话即使共享同一个工作目录，记忆文件也互不相同。
 
 | 部件 | 说明 |
 |---|---|
@@ -86,7 +86,7 @@ bash持久终端；tools查找工具。
 | **模型可见的注入** | 本回合的人类消息、工具调用及结果，以及 DSH 认为必要的非空 runtime 快照。空的 `runtime-context` 清空提醒和 `user-approval` 切换通知在模型请求前被丢弃；审批与沙箱仍由 DSH 实际执行，不因通知隐藏而放宽 |
 | **常驻工具** | 持久 `bash`、`tools`。Windows 的 `bash` 来自随包 Git Bash；1.3.0 起没有常驻 `pwsh` |
 | **可装载工具** | 文件读写、文件搜索、web、todo、jobs、提问，以及五个会话历史工具（见下） |
-| **记忆文件** | `.zen/sessions/<session-id>/memory.md`：按 DSH 会话隔离；会话建立（或恢复）时自动创建，首次写入内容为 `暂无记忆`，从不覆盖已有内容 |
+| **记忆文件** | `.zen/sessions/<session-uuid>/memory.md`：按 DSH 会话隔离；会话建立（或恢复）时自动创建，首次写入内容为 `暂无记忆`，从不覆盖已有内容 |
 | **历史折叠** | 每回合 `agent/pre-step` 的 `step === 1` 时，用一条空 `user/message` 的 `replace` 操作把上一回合起的消息移出 surface，并记一条 `compaction/prune`（含被遮蔽的 seq 列表与 token 数） |
 
 ## 工具按需装载
@@ -133,12 +133,13 @@ bash持久终端；tools查找工具。
 
 ## 记忆
 
-- **按 DSH 会话隔离**：路径为 `<会话工作目录>/.zen/sessions/<session-id>/memory.md`。`<session-id>` 是当前 `Session.id`（如 `session-13630a4e-…`）；同一工作区的两个会话各用各的文件，同一会话恢复后仍指回自己的文件。1.5.0 及以前误按工作区共享 `.zen/memory.md`，1.6.0 修正。
-- **配置**：`memoryPath` 是相对会话工作目录的模板，默认 `.zen/sessions/{{session_id}}/memory.md`；`{{session_id}}` 会替换为安全的会话键。旧配置若不含占位符（例如 `.zen/memory.md`），会自动在扩展名前插入 `.<session-key>`，变成 `.zen/memory.<session-key>.md`，不会再让多个会话共写一个文件。
-- **会话键**：正常的 `session-<uuid>` / `<uuid>` 原样作为目录名；含大写字母、路径分隔符、尾随点、Windows 保留设备名等异常的 id 会先转成 `encoded-<小写十六进制>`，避免路径穿越、大小写不敏感文件系统碰撞或保留名问题。
+- **按 DSH 会话隔离**：路径为 `<会话工作目录>/.zen/sessions/<session-uuid>/memory.md`。`<session-uuid>` 是 `Session.id` 去掉开头的 `session-`：例如 `session-13630a4e-…` 对应 `.zen/sessions/13630a4e-…/memory.md`。同一工作区的两个会话各用各的文件，同一会话恢复后仍指回自己的文件。1.5.0 及以前误按工作区共享 `.zen/memory.md`，1.6.0 改为按会话；1.6.1 去掉目录键的 `session-` 前缀。
+- **配置**：`memoryPath` 是相对会话工作目录的模板，默认 `.zen/sessions/{{session_id}}/memory.md`；`{{session_id}}` 会替换为安全的规范会话键（不含 `session-` 前缀）。旧配置若不含占位符（例如 `.zen/memory.md`），会自动在扩展名前插入 `.<session-key>`，变成 `.zen/memory.<session-key>.md`，不会再让多个会话共写一个文件。
+- **会话键**：正常的 `session-<uuid>` 去掉前缀后作为目录名，纯 `<uuid>` 不变；含大写字母、路径分隔符、尾随点、Windows 保留设备名等异常的 id 会转成 `encoded-<小写十六进制>`，避免路径穿越、大小写不敏感文件系统碰撞或保留名问题。
+- **1.6.0 → 1.6.1 自动迁移前缀目录**：若 1.6.0 已创建 `.zen/sessions/session-<uuid>/memory.md`，首次访问该会话时会把整个旧目录改名为 `.zen/sessions/<uuid>`，记忆内容及目录内其它文件原样保留。若新旧路径都已存在，则以无前缀的新文件为准，旧文件保持不动，绝不覆盖。旧配置的自定义路径同理迁移文件名。
 - **创建**：`agent/created` 与每回合首个 `agent/pre-step` 时检查；只为本会话创建目录和文件，文件以 `wx` 独占方式写入 `暂无记忆`（4 字，UTF-8 12 字节，无换行）。
 - **已有文件（无论空与否）永不覆盖/截断**；创建失败只记日志，不使预设崩溃。拿不到工作目录或会话 id 时不做任何事，不会把 `.zen` 建到进程 cwd 或公共目录。
-- **旧版共享文件不删、不自动复制**：升级不会读取或复制工作区原有的 `.zen/memory.md`，也不会把它塞进任何新会话；它原样留在磁盘上供你人工处理。若旧记忆属于某个会话，请手动把它复制到该会话的 `.zen/sessions/<session-id>/memory.md`（例如在 Bash 中 `mkdir -p` 后 `cp`），确认后再自行归档或删除旧文件。这样不会因为“谁先打开”而把旧共享内容错配给别的会话。
+- **旧版共享文件不删、不自动复制**：升级不会读取或复制工作区原有的 `.zen/memory.md`，也不会把它塞进任何新会话；它原样留在磁盘上供你人工处理。若旧记忆属于某个会话，请手动把它复制到该会话的 `.zen/sessions/<session-uuid>/memory.md`（例如在 Bash 中 `mkdir -p` 后 `cp`），确认后再自行归档或删除旧文件。这样不会因为“谁先打开”而把旧共享内容错配给别的会话。
 - 记忆文件**不会**自动读入提示词；模型用持久 `bash`（或 `read` 等装载后的文件工具）自己读、自己写。
 
 ## 配置
@@ -201,10 +202,15 @@ Windows 的 `bash` 是**真正的 GNU Bash**，由 DSH 自带的持久 Bash 工�
 
 ## 实测
 
+### 1.6.1：目录键去掉 session- 前缀
+
+- `scripts/memory-session-test.mjs`：**12 项通过**。在原有 8 项会话隔离、旧共享文件保留、无 cwd、异常 id、旧配置和自定义模板检查之上，新增：1.6.0 前缀目录整体迁移并保留记忆及同目录文件；新旧路径并存时保留两者且以新路径为准；纯 UUID 会话不会误认领另一个带前缀的会话目录；旧式自定义文件名也迁移后缀。
+- 使用 1.6.0 的前缀目录结构在临时目录验证整体迁移，未修改工作区中已有记忆。旧版共享 `.zen/memory.md` 仍不读取、不复制、不删除。
+
 ### 1.6.0：记忆按会话隔离
 
 - `scripts/memory-session-test.mjs`：覆盖同工作区两会话路径与内容隔离、同一会话幂等恢复、已有记忆不被覆盖、旧共享 `.zen/memory.md` 不被读取/复制/改写、无 cwd 时延迟创建、异常 session id 不逃逸目录、旧配置无占位符自动加会话后缀、自定义模板。
-- 1.6.0 修正 1.5.0 的存储作用域错误：旧版 `memoryPathFor(session)` 只取 `cwd`，所有会话共用 `<cwd>/.zen/memory.md`；现在由 `session.id` 派生独立文件。
+- 1.6.0 修正 1.5.0 的存储作用域错误：旧版 `memoryPathFor(session)` 只取 `cwd`，所有会话共用 `<cwd>/.zen/memory.md`；现在由 `session.id` 派生独立文件。1.6.1 将最初带 `session-` 前缀的目录键规范化为纯 UUID，并自动迁移已有前缀目录。
 
 ### 1.5.0：工具每回合重新装载
 

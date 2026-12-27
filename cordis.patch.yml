@@ -133,8 +133,9 @@
             name: 'dsh-zenith-mode'
             config:
               # Memory file template, relative to the session working directory.
-              # {{session_id}} becomes the safe DSH Session id, so every session
-              # in this workspace gets its own file. The persona names that file's
+              # {{session_id}} becomes the safe canonical DSH Session key (the
+              # leading session- prefix is removed), so every session in this
+              # workspace gets its own file. The persona names that file's
               # absolute path; the terminal reads/writes it, so it costs no
               # prompt tokens until the model asks.
               memoryPath: .zen/sessions/{{session_id}}/memory.md

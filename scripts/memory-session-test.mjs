@@ -1,5 +1,5 @@
 /**
- * Per-session memory isolation regression for dsh-zenith-mode 1.6.0.
+ * Per-session memory isolation and prefix migration regression for dsh-zenith-mode 1.6.1.
  *
  * Exercises the real plugin apply() against real temporary workspace files.
  * No DSH conversation data is read or written: sessions are small objects with
@@ -19,6 +19,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const plugin = await import(pathToFileURL(path.join(ROOT, 'index.js')).href)
 const MARKER = '暂无记忆'
 const DEFAULT_TEMPLATE = '.zen/sessions/{{session_id}}/memory.md'
+const keyOf = (id) => (id.startsWith('session-') ? id.slice('session-'.length) : id)
 
 async function mount({ memoryPath, truncate = false } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'zen-memory-test-'))
@@ -103,13 +104,19 @@ await check('two sessions in one workspace get distinct files, contents, and rel
   const b = h.session('session-22222222-2222-4222-8222-222222222222')
   await h.announce(a)
   await h.announce(b)
-  const aFile = path.join(h.temp, '.zen', 'sessions', a.id, 'memory.md')
-  const bFile = path.join(h.temp, '.zen', 'sessions', b.id, 'memory.md')
+  const aKey = keyOf(a.id)
+  const bKey = keyOf(b.id)
+  assert.equal(aKey, '11111111-1111-4111-8111-111111111111')
+  assert.equal(bKey, '22222222-2222-4222-8222-222222222222')
+  const aFile = path.join(h.temp, '.zen', 'sessions', aKey, 'memory.md')
+  const bFile = path.join(h.temp, '.zen', 'sessions', bKey, 'memory.md')
   assert.equal(h.absolute(a), aFile)
   assert.equal(h.absolute(b), bFile)
   assert.notEqual(h.absolute(a), h.absolute(b))
-  assert.equal(h.relative(a), `.zen/sessions/${a.id}/memory.md`)
-  assert.equal(h.relative(b), `.zen/sessions/${b.id}/memory.md`)
+  assert.equal(h.relative(a), `.zen/sessions/${aKey}/memory.md`)
+  assert.equal(h.relative(b), `.zen/sessions/${bKey}/memory.md`)
+  assert.ok(!h.relative(a).includes('session-'), 'the session- prefix is removed from the directory key')
+  assert.ok(!h.relative(b).includes('session-'), 'the session- prefix is removed from the directory key')
   assert.equal(fs.readFileSync(aFile, 'utf8'), MARKER)
   assert.equal(fs.readFileSync(bFile, 'utf8'), MARKER)
   assert.equal(fs.readFileSync(legacy, 'utf8'), 'LEGACY SHARED MEMORY', 'legacy shared file must not be modified')
@@ -156,15 +163,15 @@ await check('without a working directory nothing is created; first pre-step afte
   const h = await make()
   const session = h.session('session-delayed', null)
   await h.announce(session)
-  assert.equal(h.relative(session), '.zen/sessions/session-delayed/memory.md')
-  assert.equal(h.absolute(session), '.zen/sessions/session-delayed/memory.md')
+  assert.equal(h.relative(session), '.zen/sessions/delayed/memory.md')
+  assert.equal(h.absolute(session), '.zen/sessions/delayed/memory.md')
   assert.equal(fs.existsSync(path.join(h.temp, '.zen', 'sessions')), false, 'no file before cwd is known')
 
   h.setCwd(session, h.temp)
   const agent = { session, runtimeContext: { project: () => undefined } }
   const decision = await h.emit('agent/pre-step', { agent, turn: 1, step: 1, signal: new AbortController().signal }, async () => ({ kind: 'enter', messages: [] }))
   assert.equal(decision.kind, 'enter')
-  const file = path.join(h.temp, '.zen', 'sessions', 'session-delayed', 'memory.md')
+  const file = path.join(h.temp, '.zen', 'sessions', 'delayed', 'memory.md')
   assert.equal(h.absolute(session), file)
   assert.equal(fs.readFileSync(file, 'utf8'), MARKER)
   assert.equal(h.warnings.length, 0, `unexpected warnings: ${h.warnings.join(' | ')}`)
@@ -179,8 +186,8 @@ await check('unusual session ids are encoded as one safe component and cannot es
     const rel = h.relative(value)
     const abs = h.absolute(value)
     if (id === 'session-normal_1') {
-      assert.equal(rel, `.zen/sessions/${id}/memory.md`)
-      assert.equal(abs, path.join(h.temp, '.zen', 'sessions', id, 'memory.md'))
+      assert.equal(rel, '.zen/sessions/normal_1/memory.md')
+      assert.equal(abs, path.join(h.temp, '.zen', 'sessions', 'normal_1', 'memory.md'))
     } else {
       assert.match(rel, /^\.zen\/sessions\/encoded-[0-9a-f]+\/memory\.md$/, `${id} must encode to a safe lowercase hex component`)
       assert.ok(abs.startsWith(path.join(h.temp, '.zen', 'sessions') + path.sep), `${id} must stay under the memory tree`)
@@ -216,8 +223,8 @@ await check('legacy memoryPath config without the token is still made per-sessio
   const b = h.session('session-legacy-b')
   await h.announce(a)
   await h.announce(b)
-  assert.equal(h.relative(a), '.zen/memory.session-legacy-a.md')
-  assert.equal(h.relative(b), '.zen/memory.session-legacy-b.md')
+  assert.equal(h.relative(a), '.zen/memory.legacy-a.md')
+  assert.equal(h.relative(b), '.zen/memory.legacy-b.md')
   assert.notEqual(h.absolute(a), h.absolute(b))
   assert.equal(fs.readFileSync(h.absolute(a), 'utf8'), MARKER)
   assert.equal(fs.readFileSync(h.absolute(b), 'utf8'), MARKER)
@@ -232,13 +239,74 @@ await check('a custom template can choose its own per-session layout', async (ma
   const b = h.session('session-custom-b')
   await h.announce(a)
   await h.announce(b)
-  assert.equal(h.relative(a), 'notes/session-custom-a/brain.md')
-  assert.equal(h.relative(b), 'notes/session-custom-b/brain.md')
-  assert.equal(h.absolute(a), path.join(h.temp, 'notes', 'session-custom-a', 'brain.md'))
-  assert.equal(h.absolute(b), path.join(h.temp, 'notes', 'session-custom-b', 'brain.md'))
+  assert.equal(h.relative(a), 'notes/custom-a/brain.md')
+  assert.equal(h.relative(b), 'notes/custom-b/brain.md')
+  assert.equal(h.absolute(a), path.join(h.temp, 'notes', 'custom-a', 'brain.md'))
+  assert.equal(h.absolute(b), path.join(h.temp, 'notes', 'custom-b', 'brain.md'))
   assert.equal(fs.readFileSync(h.absolute(a), 'utf8'), MARKER)
   assert.equal(fs.readFileSync(h.absolute(b), 'utf8'), MARKER)
-  assert.equal(h.relative(h.session('session-x', null)), 'notes/session-x/brain.md')
+  assert.equal(h.relative(h.session('session-x', null)), 'notes/x/brain.md')
+})
+
+await check('1.6.0 prefixed session directory migrates atomically to the unprefixed key, preserving content and sibling files', async (make) => {
+  const h = await make()
+  const id = 'session-83811178-be5e-4291-8908-77121ab9af98'
+  const key = keyOf(id)
+  const oldDir = path.join(h.temp, '.zen', 'sessions', id)
+  const newDir = path.join(h.temp, '.zen', 'sessions', key)
+  fs.mkdirSync(oldDir, { recursive: true })
+  fs.writeFileSync(path.join(oldDir, 'memory.md'), 'valuable memory written under 1.6.0')
+  fs.writeFileSync(path.join(oldDir, 'attachment.txt'), 'sibling data')
+  const session = h.session(id)
+  assert.equal(h.relative(session), `.zen/sessions/${key}/memory.md`, 'prompt already names the unprefixed canonical path')
+  await h.announce(session)
+  assert.equal(fs.existsSync(oldDir), false, 'the 1.6.0 prefixed directory is gone after the move')
+  assert.equal(fs.readFileSync(path.join(newDir, 'memory.md'), 'utf8'), 'valuable memory written under 1.6.0')
+  assert.equal(fs.readFileSync(path.join(newDir, 'attachment.txt'), 'utf8'), 'sibling data')
+  assert.equal(h.warnings.length, 0, `unexpected warnings: ${h.warnings.join(' | ')}`)
+})
+
+await check('if both prefixed and canonical files exist, canonical wins and the old file is not overwritten or removed', async (make) => {
+  const h = await make()
+  const id = 'session-99999999-9999-4999-8999-999999999999'
+  const key = keyOf(id)
+  const oldFile = path.join(h.temp, '.zen', 'sessions', id, 'memory.md')
+  const newFile = path.join(h.temp, '.zen', 'sessions', key, 'memory.md')
+  fs.mkdirSync(path.dirname(oldFile), { recursive: true })
+  fs.mkdirSync(path.dirname(newFile), { recursive: true })
+  fs.writeFileSync(oldFile, 'old prefixed memory')
+  fs.writeFileSync(newFile, 'canonical memory')
+  await h.announce(h.session(id))
+  assert.equal(fs.readFileSync(newFile, 'utf8'), 'canonical memory')
+  assert.equal(fs.readFileSync(oldFile, 'utf8'), 'old prefixed memory')
+  assert.equal(h.warnings.length, 0)
+})
+
+await check('a plain uuid session never claims a separately prefixed session directory with the same uuid', async (make) => {
+  const h = await make()
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  const other = path.join(h.temp, '.zen', 'sessions', `session-${id}`)
+  fs.mkdirSync(other, { recursive: true })
+  fs.writeFileSync(path.join(other, 'memory.md'), 'belongs to session-<uuid>')
+  await h.announce(h.session(id))
+  assert.equal(fs.readFileSync(path.join(h.temp, '.zen', 'sessions', id, 'memory.md'), 'utf8'), MARKER)
+  assert.equal(fs.readFileSync(path.join(other, 'memory.md'), 'utf8'), 'belongs to session-<uuid>')
+})
+
+await check('legacy config without a placeholder also migrates its 1.6.0 prefixed-suffix file', async (make) => {
+  const h = await make({ memoryPath: '.zen/memory.md' })
+  const id = 'session-4fcf6204-62ff-4bfa-a4e9-6e0dbdc0d806'
+  const key = keyOf(id)
+  const oldFile = path.join(h.temp, '.zen', `memory.${id}.md`)
+  const newFile = path.join(h.temp, '.zen', `memory.${key}.md`)
+  fs.mkdirSync(path.dirname(oldFile), { recursive: true })
+  fs.writeFileSync(oldFile, 'custom template memory')
+  const session = h.session(id)
+  assert.equal(h.relative(session), `.zen/memory.${key}.md`)
+  await h.announce(session)
+  assert.equal(fs.existsSync(oldFile), false)
+  assert.equal(fs.readFileSync(newFile, 'utf8'), 'custom template memory')
+  assert.equal(h.warnings.length, 0)
 })
 
 console.log(`MEMORY SESSION OK (${checks.length} checks)`)
