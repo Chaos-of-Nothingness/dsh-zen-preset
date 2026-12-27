@@ -1,5 +1,5 @@
 /**
- * Turn-scoped tool loading regression for dsh-zenith-mode 1.5.0.
+ * Turn-scoped tool loading regression (introduced in dsh-zenith-mode 1.5.0).
  *
  * Uses DSH's real NativeToolRegistry and ToolStep.capture, with a small
  * in-memory tool service that mirrors per-agent setRoot() selection. The fake
@@ -117,7 +117,7 @@ async function mount({ pinned = [] } = {}) {
   }
 
   await plugin.apply(ctx, {
-    memoryPath: '.zen/memory.md',
+    memoryPath: '.zen/sessions/{{session_id}}/memory.md',
     truncate: true,
     pinned,
     psBash: { enabled: false, timeoutMs: 300000, maxOutputChars: 16000 },

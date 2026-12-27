@@ -135,7 +135,7 @@ async function main() {
   }
 
   await plugin.apply(ctx, {
-    memoryPath: '.zen/memory.md',
+    memoryPath: '.zen/sessions/{{session_id}}/memory.md',
     truncate: true,
     pinned: [],
     psBash: { enabled: false, timeoutMs: 300000, maxOutputChars: 16000 },

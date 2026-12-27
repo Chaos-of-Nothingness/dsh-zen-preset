@@ -61,15 +61,19 @@ They start masked like every other optional tool here — `tools` with `query: "
 
 ## Memory
 
-The persona names a file:
+The persona names a per-session file:
 
 ```
-.zen/memory.md
+<cwd>/.zen/sessions/<session-id>/memory.md
 ```
 
-It is **not** read into the prompt. The model reads it with the shell when it needs to, and appends to it when it decides something is worth keeping. That keeps the cost at zero on turns where memory is irrelevant, which is most turns.
+Since 1.6.0 the path is derived from `session.id`, not just from the workspace. Two sessions opened in the same directory therefore get different files, and resuming a session resolves to the same file again. This fixes the 1.5.0 and earlier layout, where `<cwd>/.zen/memory.md` was shared by every Zen session in the workspace. The configured `memoryPath` is a template: `{{session_id}}` is replaced with a safe session key. A legacy custom path without the token gets `.<session-key>` inserted before its extension, so it cannot silently remain shared either. Normal DSH ids pass through unchanged; an id with uppercase letters, separators, trailing dots, a Windows reserved device name or other unusual characters is encoded as `encoded-<lowercase hex>` — one collision-free path component on case-insensitive filesystems, inside the session tree.
 
-The plugin itself creates that file, containing `暂无记忆` when freshly made, together with its `.zen` directory. It tries on `agent/created` and again on the first `agent/pre-step` of each turn (the working directory may only be known by then, and a resumed session gets the same treatment). Creation is exclusive: an existing file — empty or not — is never truncated or rewritten, and a failure is only logged. The file is created for every session of this preset, even when `truncate` is off.
+The memory file is **not** read into the prompt. The model reads it with the shell when it needs to, and appends to it when it decides something is worth keeping. That keeps the cost at zero on turns where memory is irrelevant, which is most turns.
+
+The plugin itself creates that session's file, containing `暂无记忆` when freshly made, together with its parent directories. It tries on `agent/created` and again on the first `agent/pre-step` of each turn (the working directory or session id may only be known by then, and a resumed session gets the same treatment). Creation is exclusive: an existing file — empty or not — is never truncated or rewritten, and a failure is only logged. The file is created for every session of this preset, even when `truncate` is off. Without a working directory or session id no file is created.
+
+**Legacy workspace-shared memory is preserved, never auto-assigned.** The old `.zen/memory.md` is not read, copied, rewritten, or deleted by 1.6.0. A shared file cannot reveal which of several sessions owns each line, and seeding new sessions from it would recreate cross-session leakage. Keep it as an archive or copy it manually into the chosen session's `.zen/sessions/<session-id>/memory.md`. Only after the user decides which session should own that content does it enter the per-session memory path.
 
 Because the persona runs with `complete: true`, it is the only system section the model ever receives — no identity opener, no tool guidance, no runtime-context system section. Required runtime-context contributions could still enter as user-role messages; 1.3.1 suppresses those separately in `agent/pre-step`. If you need something in the system prompt permanently, it has to go in the persona prefix.
 
@@ -77,7 +81,7 @@ Because the persona runs with `complete: true`, it is the only system section th
 
 | Field | Default | Meaning |
 |---|---|---|
-| `memoryPath` | `.zen/memory.md` | Memory file, relative to the session working directory. |
+| `memoryPath` | `.zen/sessions/{{session_id}}/memory.md` | Per-session memory file template, relative to the session working directory. `{{session_id}}` expands to the safe session key; legacy paths without the token get `.<session-key>` inserted before the extension and are never shared. |
 | `truncate` | `true` | Collapse the surface each turn. `false` keeps ordinary history while leaving the `tools` tool and memory pointer in place. |
 | `pinned` | `[]` | Tool names the model may never unload and `search` never lists. Pinned tools also survive the per-turn reset. |
 | `psBash.enabled` | `false` in the shipped Windows patch | Dormant experimental 1.1 fallback. Since 1.2.0 Windows `bash` comes from the bundled Git Bash; enabling ps-bash at the same time would register a second `bash` tool. |
@@ -154,7 +158,7 @@ PowerShell ignores leading whitespace, so an intact send behaves exactly as befo
 ## Known limits
 
 - **No cross-turn KV cache reuse.** Every turn rewrites the request prefix, so the provider re-reads what it already had. Zen mode trades cache for a small context; it will not be cheaper per token on a long conversation with a lot of shared prefix.
-- **A turn only sees itself.** A tool result the model wants in a later turn has to be written to the memory file. The whole design, not a bug. Since 1.5.0 optional tool loading follows the same rule: nothing loaded in an earlier turn carries over, so the model calls `tools` again when a later turn needs it. That reload costs a step and the loaded tool's schema; the trade keeps every turn starting from the same minimal surface.
+- **A turn only sees itself, and memory belongs to one session.** A tool result the model wants in a later turn has to be written to that session's memory file. A different session in the same workspace gets a different file and cannot see it through its memory pointer. The whole design, not a bug to work around. Since 1.5.0 optional tool loading follows the same rule: nothing loaded in an earlier turn carries over, so the model calls `tools` again when a later turn needs it. That reload costs a step and the loaded tool's schema; the trade keeps every turn starting from the same minimal surface.
 - **The collapse needs a clean cut.** It walks the range backwards until every tool-call/result pair falls entirely inside it, so a turn that ends mid-call keeps a little more history than usual.
 - **Bash-only is not a PowerShell capability superset.** Since 1.3.0 there is no resident pwsh tool. COM/.NET/registry/service/CIM work must be invoked as a one-shot `powershell.exe` or `pwsh.exe` child from Bash and converted to text/JSON; state does not survive across tool calls. See [bash-only.md](bash-only.md).
 - **Windows Bash is real Bash on MSYS, not Linux.** The bundled Git Bash removes the ps-bash language gaps and brings GNU tools, at the cost of a 169 MiB compressed / 427 MiB unpacked plugin, a one-time cache copy, and MSYS differences such as `/c/...` paths and text-mode `sed` converting CRLF. `jq` is not bundled. Tool output is text through DSH's terminal sanitizer; use files/base64 for arbitrary binary stdout. See [git-bash.md](git-bash.md) for the 1.2 measurements and limits.

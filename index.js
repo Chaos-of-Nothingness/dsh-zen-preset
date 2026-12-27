@@ -29,10 +29,14 @@
  *
  * The memory file is not read into the prompt: `persona` runs with
  * `complete: true`, so exactly one system section survives, and it names the
- * file through `{{zen_memory_path}}`. The plugin creates it together with its
- * directory the first time an agent of this mode is announced — a fresh file
- * holds the marker `暂无记忆` — so the pointer never has to point at a missing
- * path; the model reads and writes it with the terminal.
+ * file through `{{zen_memory_path}}`. Memory is scoped to one DSH session:
+ * `memoryPath` is a workspace-relative template and its default resolves to
+ * `.zen/sessions/<session-id>/memory.md`. The plugin creates that file together
+ * with its directory the first time an agent of this mode is announced — a
+ * fresh file holds the marker `暂无记忆` — so the pointer never has to point at
+ * a missing path; the model reads and writes it with the terminal. A legacy
+ * workspace-shared `.zen/memory.md` is left untouched and is never copied into
+ * another session automatically.
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -91,7 +95,14 @@ const promptApi = () => (promptModule ??= import(moduleSpecifier('@deepseek-ai/d
 export const inject = []
 
 const MODES = ['search', 'load', 'unload']
-const DEFAULT_MEMORY_PATH = '.zen/memory.md'
+/**
+ * Workspace-relative memory-file template. `{{session_id}}` is replaced by a
+ * safe encoding of the DSH Session id, so two sessions in the same workspace
+ * never share a memory file. Config paths without the token are treated as
+ * legacy templates and get `.<session-id>` inserted before the extension.
+ */
+const DEFAULT_MEMORY_PATH = '.zen/sessions/{{session_id}}/memory.md'
+const SESSION_ID_TOKEN = /\{\{\s*session_id\s*\}\}/g
 /** Content of a freshly created memory file: a marker, not an empty document. */
 const EMPTY_MEMORY_NOTE = '暂无记忆'
 /** How many ranked results a non-empty query shows (most relevant first). */
@@ -676,7 +687,7 @@ export async function apply(ctx, config) {
     return
   }
 
-  const memoryPath = typeof config?.memoryPath === 'string' && config.memoryPath.length > 0
+  const memoryPathTemplate = typeof config?.memoryPath === 'string' && config.memoryPath.length > 0
     ? config.memoryPath
     : DEFAULT_MEMORY_PATH
   /** Names this plugin never masks or offers, on top of ALWAYS_VISIBLE. */
@@ -706,38 +717,75 @@ export async function apply(ctx, config) {
 
   // ── memory pointer ────────────────────────────────────────────────────────
 
-  const memoryPathFor = (session) => {
+  /**
+   * A single safe, case-insensitive path component for one DSH Session. Real
+   * session ids (`session-<uuid>` or `<uuid>`) pass through unchanged; anything
+   * with uppercase letters, separators, trailing dots, a Windows device name or
+   * other unusual characters is reversibly lowercase-hex-encoded behind a fixed
+   * prefix. Hex has no upper/lower collisions on case-insensitive filesystems,
+   * so every memory path stays inside this workspace's memory tree and distinct.
+   */
+  const memorySessionKey = (session) => {
+    const id = session?.id ?? session?.header?.id
+    if (typeof id !== 'string' || id.length === 0) return undefined
+    const reserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(id)
+    if (/^[a-z0-9][a-z0-9_-]*$/.test(id) && !reserved) return id
+    return `encoded-${Buffer.from(id, 'utf8').toString('hex')}`
+  }
+
+  /**
+   * Workspace-relative memory path for this exact session. A configured
+   * `{{session_id}}` template is expanded in place. Legacy configs without the
+   * token (for example `.zen/memory.md`) are never allowed to stay shared:
+   * `.<session-key>` is inserted before the extension. If a caller has no
+   * session identity yet, there is no memory target to create.
+   */
+  const memoryRelativePath = (session) => {
+    const key = memorySessionKey(session)
+    if (key === undefined) return undefined
+    const expanded = memoryPathTemplate.replace(SESSION_ID_TOKEN, key)
+    if (expanded !== memoryPathTemplate) return expanded
+    const extension = path.extname(memoryPathTemplate)
+    return extension.length > 0
+      ? `${memoryPathTemplate.slice(0, -extension.length)}.${key}${extension}`
+      : `${memoryPathTemplate}.${key}.md`
+  }
+
+  const memoryTargetFor = (session) => {
+    const relative = memoryRelativePath(session)
+    if (relative === undefined) return undefined
     let cwd
     try {
       cwd = ctx.get('workingDirectory')?.get(session)
     } catch {
       cwd = undefined
     }
-    if (typeof cwd !== 'string' || cwd.length === 0) return memoryPath
-    return `${cwd.replace(/[\\/]+$/, '')}/${memoryPath}`
+    if (typeof cwd !== 'string' || cwd.length === 0) return { relative, absolute: undefined }
+    return { relative, absolute: path.resolve(cwd, relative) }
+  }
+
+  const memoryPathFor = (session) => {
+    const target = memoryTargetFor(session)
+    return target?.absolute ?? target?.relative ?? memoryPathTemplate
   }
 
   /**
    * Make sure the memory file the persona points at exists before the model
-   * looks for it: `<cwd>/<memoryPath>` is created with its directory, and a
-   * fresh one starts with the marker `暂无记忆` rather than being blank.
+   * looks for it: `<cwd>/<per-session memory path>` is created with its
+   * directory, and a fresh one starts with `暂无记忆` rather than being blank.
    *
-   * The path is only known once the session has a working directory, so a call
-   * without one does nothing and a later hook retries. An existing file is
-   * never touched — the exclusive create (`wx`) also makes a concurrent
-   * creator harmless, and a directory that already exists is fine. Failure is
-   * logged and never thrown: an unwritable memory path must not break the mode.
+   * The path is only known once the session has a working directory and an id,
+   * so a call without them does nothing and a later hook retries. An existing
+   * file is never touched — the exclusive create (`wx`) also makes a
+   * concurrent creator harmless, and a directory that already exists is fine.
+   * Only this session's path is touched; a legacy `.zen/memory.md` is not
+   * consulted. Failure is logged and never thrown: an unwritable memory path
+   * must not break the mode.
    */
   const ensureMemoryFile = (session) => {
     if (session === undefined || session === null) return
-    let cwd
-    try {
-      cwd = ctx.get('workingDirectory')?.get(session)
-    } catch {
-      cwd = undefined
-    }
-    if (typeof cwd !== 'string' || cwd.length === 0) return
-    const target = path.resolve(cwd, memoryPath)
+    const target = memoryTargetFor(session)?.absolute
+    if (target === undefined) return
     try {
       mkdirSync(path.dirname(target), { recursive: true })
       writeFileSync(target, EMPTY_MEMORY_NOTE, { flag: 'wx' })
@@ -759,7 +807,7 @@ export async function apply(ctx, config) {
   })()
   if (typeof systemPrompt?.variable === 'function') {
     systemPrompt.variable('zen_memory_path', ({ session }) => memoryPathFor(session))
-    systemPrompt.variable('zen_memory_file', () => memoryPath)
+    systemPrompt.variable('zen_memory_file', ({ session }) => memoryRelativePath(session) ?? memoryPathTemplate)
   }
 
   // ── the mask ──────────────────────────────────────────────────────────────

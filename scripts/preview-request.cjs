@@ -26,7 +26,7 @@ const personaMatch = /prefix: \|\n((?:                .*\n)+?)(?=\s+complete:)/.
 if (personaMatch === null) throw new Error('could not read the persona prefix from cordis.patch.yml')
 const persona = personaMatch[1].split('\n').map((line) => line.trim()).filter(Boolean).join('\n')
 
-const memoryPath = /memoryPath: (\S+)/.exec(patch)?.[1] ?? '.zen/memory.md'
+const memoryPath = (/memoryPath: (\S+)/.exec(patch)?.[1] ?? '.zen/sessions/{{session_id}}/memory.md').replace('{{session_id}}', 'session-01234567-89ab-cdef-0123-456789abcdef')
 const cwd = process.cwd()
 const system = persona.replaceAll('{{zen_memory_path}}', path.join(cwd, memoryPath))
 
